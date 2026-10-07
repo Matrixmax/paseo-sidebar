@@ -28,11 +28,17 @@ export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhig
 export const thinkingSchema = z.enum(THINKING_LEVELS);
 export type ThinkingLevel = z.infer<typeof thinkingSchema>;
 
+export const thinkingOptionSchema = z.object({ id: z.string(), label: z.string() });
+export type ThinkingOption = z.infer<typeof thinkingOptionSchema>;
+
 export const piModelSchema = z.object({
   /** "provider/id", as accepted by `pi --model`. */
   id: z.string(),
-  provider: z.string(),
-  reasoning: z.boolean(),
+  /** Display name, e.g. "Claude Opus 5.5 Fast · Cursor" (from Paseo's catalog when available). */
+  label: z.string(),
+  /** Thinking levels this model accepts; empty = no thinking control. */
+  thinkingOptions: z.array(thinkingOptionSchema),
+  defaultThinking: z.string().nullable(),
 });
 export type PiModel = z.infer<typeof piModelSchema>;
 
@@ -40,6 +46,8 @@ export const optionsSchema = z.object({
   models: z.array(piModelSchema),
   /** Why the model list is empty, if it is. */
   modelsError: z.string().nullable(),
+  /** Where the list came from: Paseo's provider catalog, or `pi --list-models`. */
+  modelsSource: z.enum(["paseo", "pi"]).nullable(),
   /** Saved override; null = same as the agent. */
   model: z.string().nullable(),
   thinking: thinkingSchema.nullable(),

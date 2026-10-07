@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { readConfig, writeConfig } from "../server/config";
 import { piForkSpec } from "../server/engines";
-import { parseListModels } from "../server/models";
+import { fromPaseoCatalog, listModels, parseListModels, prettyModel } from "../server/models";
 import { parseInline, parseMarkdown, plainText } from "../shared/markdown";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "btw-pi-opt-"));
@@ -101,10 +101,14 @@ test("parseListModels reads pi --list-models output", () => {
     "magpie    gpt-mini                     128K     16K      no        no",
     "",
   ].join("\n");
-  assert.deepEqual(parseListModels(out), [
-    { id: "magpie/cursor/claude-opus-5-5-fast", provider: "magpie", reasoning: true },
-    { id: "magpie/gpt-mini", provider: "magpie", reasoning: false },
-  ]);
+  const models = parseListModels(out);
+  assert.deepEqual(
+    models.map((m) => [m.id, m.label, m.thinkingOptions.length]),
+    [
+      ["magpie/cursor/claude-opus-5-5-fast", "Claude Opus 5.5 Fast · Cursor", 7],
+      ["magpie/gpt-mini", "GPT Mini", 0],
+    ],
+  );
   assert.deepEqual(parseListModels("No models available."), []);
 });
 
@@ -127,4 +131,60 @@ test("writeConfig saves model/thinking, keeps other keys, null removes", () => {
   assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { contextEngine: "pi", extra: 1 });
   fs.writeFileSync(file, JSON.stringify({ thinking: "bogus" }));
   assert.equal(readConfig(file).thinking, null, "unknown levels are ignored");
+});
+
+test("prettyModel matches Paseo's naming style", () => {
+  assert.equal(prettyModel("magpie/cursor/claude-opus-5-5-fast"), "Claude Opus 5.5 Fast · Cursor");
+  assert.equal(prettyModel("openai/gpt-5-mini"), "GPT 5 Mini");
+});
+
+const catalog = {
+  models: [
+    {
+      id: "magpie/cursor/claude-opus-5-5-fast",
+      label: "Claude Opus 5.5 Fast · Cursor",
+      thinkingOptions: [
+        { id: "low", label: "Low" },
+        { id: "high", label: "High" },
+      ],
+      defaultThinkingOptionId: "high",
+    },
+    { id: "magpie/hidden", label: "Hidden", isSelectable: false },
+  ],
+};
+
+test("fromPaseoCatalog keeps labels and per-model thinking options", () => {
+  assert.deepEqual(fromPaseoCatalog(catalog), [
+    {
+      id: "magpie/cursor/claude-opus-5-5-fast",
+      label: "Claude Opus 5.5 Fast · Cursor",
+      thinkingOptions: [
+        { id: "low", label: "Low" },
+        { id: "high", label: "High" },
+      ],
+      defaultThinking: "high",
+    },
+  ]);
+});
+
+test("listModels prefers Paseo's catalog and falls back to pi", async () => {
+  const fromPaseo = await listModels({ catalog: async () => catalog, pi: null, refresh: true });
+  assert.equal(fromPaseo.source, "paseo");
+  assert.equal(fromPaseo.models[0].label, "Claude Opus 5.5 Fast · Cursor");
+
+  const bin = path.join(tmp, "fake-pi");
+  fs.writeFileSync(bin, "#!/bin/bash\necho 'provider  model  context  max-out  thinking  images'\necho 'magpie    m-1    1K       1K       yes       no'\n");
+  fs.chmodSync(bin, 0o755);
+  const fallback = await listModels({
+    catalog: async () => {
+      throw new Error("catalog unavailable");
+    },
+    pi: bin,
+    refresh: true,
+  });
+  assert.equal(fallback.source, "pi");
+  assert.deepEqual(
+    fallback.models.map((m) => m.id),
+    ["magpie/m-1"],
+  );
 });

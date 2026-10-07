@@ -16,7 +16,7 @@ The answer streams into a **btw** panel in the right sidebar. Nothing is written
 
 Other changes:
 - **Markdown answers**: headings, lists, quotes, code blocks (with Copy), links and GFM tables (column alignment, horizontal scroll, CJK-aware widths). Upstream renders plain text.
-- **Model / thinking picker**: the chip in the panel header lists the models `pi --list-models` reports on the daemon host (searchable), plus thinking levels `off`…`max`. "Same as agent" follows the Pi agent's own model and thinking. Saved to the config file below and applied from the next question.
+- **Native-style composer**: rounded input card with a toolbar below it, like Paseo's own: model pill, thinking pill (dropdown menus that open upward) and a round send / stop button. Enter sends, Shift+Enter adds a line. Model names and per-model thinking options come from Paseo's provider catalog (`providers.listModels("pi")`), falling back to `pi --list-models`. "Same as agent" follows the Pi agent's own model and thinking. Saved to the config file below and applied from the next question.
 - Plugin id is `btw-pi`, so it never collides with an installed upstream `btw`.
 - Optional config file `~/.paseo/btw-pi.json`, read on every question (no reload needed):
 

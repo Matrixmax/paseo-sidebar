@@ -1,13 +1,13 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
-import { ScrollView, TextInput } from "@getpaseo/plugin/client/react-native";
+import { ScrollView } from "@getpaseo/plugin/client/react-native";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import type { BtwEngine, BtwTurn } from "../shared/model";
 import { askRpc, discardRpc, stopRpc } from "../shared/rpc";
 import { Markdown } from "./Markdown";
-import { OptionsChip } from "./Options";
+import { Composer } from "./Composer";
 import { useThread } from "./queries";
 import { btw, useBtwState } from "./store";
 
@@ -65,43 +65,6 @@ function useStyles(theme: PluginTheme, compact: boolean) {
       thinking: { color: c.foregroundMuted, fontSize: 11, lineHeight: 15, fontFamily: MONO },
       meta: { color: c.foregroundMuted, fontSize: 11 },
       error: { color: c.statusDanger, fontSize: 12, fontFamily: MONO },
-      composer: {
-        flexDirection: "row" as const,
-        alignItems: "flex-end" as const,
-        gap: 8,
-        padding: compact ? 10 : 12,
-        borderTopWidth: 1,
-        borderTopColor: c.border,
-      },
-      input: {
-        flex: 1,
-        minHeight: 36,
-        maxHeight: 120,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: c.border,
-        backgroundColor: c.surface1,
-        color: c.foreground,
-        paddingHorizontal: 10,
-        paddingVertical: 8,
-        fontSize: 13,
-      },
-      send: {
-        height: 36,
-        paddingHorizontal: 14,
-        borderRadius: 8,
-        justifyContent: "center" as const,
-        backgroundColor: c.accent,
-      },
-      sendText: { color: c.accentForeground, fontSize: 13, fontWeight: "600" as const },
-      stop: {
-        height: 36,
-        paddingHorizontal: 14,
-        borderRadius: 8,
-        justifyContent: "center" as const,
-        borderWidth: 1,
-        borderColor: c.border,
-      },
     };
   }, [theme, compact]);
 }
@@ -200,7 +163,6 @@ export function BtwView({
         <Text style={styles.badge} numberOfLines={1}>
           {thread ? `${ENGINE_LABEL[thread.engine]} · throwaway` : "Side question · throwaway fork"}
         </Text>
-        <OptionsChip agentId={agentId} theme={theme} />
         {thread ? (
           <Pressable accessibilityRole="button" accessibilityLabel="Start a new side thread" onPress={startOver} style={styles.action}>
             <Text style={styles.actionText}>New</Text>
@@ -227,34 +189,18 @@ export function BtwView({
         {query.error ? <Text style={styles.error}>{query.error.message}</Text> : null}
       </ScrollView>
 
-      <View style={styles.composer}>
-        <TextInput
-          value={draft}
-          onChangeText={setDraft}
-          placeholder={thread?.turns.length ? "Follow up…" : "Ask a side question…"}
-          placeholderTextColor={theme.colors.foregroundMuted}
-          onSubmitEditing={submit}
-          blurOnSubmit={false}
-          returnKeyType="send"
-          style={styles.input}
-          autoFocus
-        />
-        {thread?.busy ? (
-          <Pressable accessibilityRole="button" onPress={() => void stop({ threadId: thread.id })} style={styles.stop}>
-            <Text style={styles.actionText}>Stop</Text>
-          </Pressable>
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Ask"
-            disabled={!draft.trim() || send.isPending}
-            onPress={submit}
-            style={[styles.send, !draft.trim() || send.isPending ? { opacity: 0.5 } : null]}
-          >
-            <Text style={styles.sendText}>Ask</Text>
-          </Pressable>
-        )}
-      </View>
+      <Composer
+        agentId={agentId}
+        theme={theme}
+        compact={compact}
+        draft={draft}
+        onChangeDraft={setDraft}
+        placeholder={thread?.turns.length ? "Follow up…" : "Ask a side question…"}
+        busy={!!thread?.busy}
+        sending={send.isPending}
+        onSubmit={submit}
+        onStop={() => thread && void stop({ threadId: thread.id })}
+      />
     </View>
   );
 }

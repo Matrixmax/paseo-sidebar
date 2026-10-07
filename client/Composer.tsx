@@ -1,0 +1,444 @@
+import type { PluginTheme } from "@getpaseo/plugin";
+import { useRpc } from "@getpaseo/plugin/client";
+import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/react-native";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { Platform, Pressable, Text, View } from "react-native";
+import type { BtwOptions, PiModel, ThinkingLevel, ThinkingOption } from "../shared/model";
+import { THINKING_LEVELS } from "../shared/model";
+import { optionsRpc, setOptionsRpc } from "../shared/rpc";
+
+type Menu = "model" | "thinking" | null;
+
+/** react-native-web adds `hovered` to Pressable state; native platforms don't. */
+function isHovered(state: unknown): boolean {
+  return !!(state as { hovered?: boolean }).hovered;
+}
+
+const SEARCH_THRESHOLD = 8;
+
+function useOptions(agentId: string) {
+  const get = useRpc(optionsRpc);
+  return useQuery({
+    queryKey: ["btw", "options", agentId],
+    queryFn: () => get({ agentId }),
+    staleTime: 60_000,
+  });
+}
+
+function asLevel(id: string | null | undefined): ThinkingLevel | null {
+  return id && (THINKING_LEVELS as readonly string[]).includes(id) ? (id as ThinkingLevel) : null;
+}
+
+function labelFor(models: readonly PiModel[], id: string | null): string {
+  if (!id) return "Model";
+  return models.find((m) => m.id === id)?.label ?? id.split("/").pop() ?? id;
+}
+
+/**
+ * The side-thread composer, laid out like Paseo's own: a rounded card with the input on top and a
+ * toolbar below (model, thinking, send/stop). Model and thinking apply from the next question.
+ */
+export function Composer({
+  agentId,
+  theme,
+  compact,
+  draft,
+  onChangeDraft,
+  placeholder,
+  busy,
+  sending,
+  onSubmit,
+  onStop,
+}: {
+  agentId: string;
+  theme: PluginTheme;
+  compact: boolean;
+  draft: string;
+  onChangeDraft: (text: string) => void;
+  placeholder: string;
+  busy: boolean;
+  sending: boolean;
+  onSubmit: () => void;
+  onStop: () => void;
+}) {
+  const c = theme.colors;
+  const [menu, setMenu] = useState<Menu>(null);
+  const [focused, setFocused] = useState(false);
+  const options = useOptions(agentId);
+  const data = options.data ?? null;
+  const queryClient = useQueryClient();
+  const save = useRpc(setOptionsRpc);
+  const get = useRpc(optionsRpc);
+  const refresh = async () => {
+    const next = await get({ agentId, refresh: true });
+    queryClient.setQueryData(["btw", "options", agentId], next);
+  };
+
+  const models = data?.models ?? [];
+  const effectiveModelId = data?.model ?? data?.agentModel ?? null;
+  const effectiveModel = models.find((m) => m.id === effectiveModelId) ?? null;
+  const thinkingOptions: ThinkingOption[] = effectiveModel
+    ? effectiveModel.thinkingOptions
+    : THINKING_LEVELS.map((id) => ({ id, label: id[0].toUpperCase() + id.slice(1) }));
+  const effectiveThinking = data?.thinking ?? asLevel(data?.agentThinking) ?? asLevel(effectiveModel?.defaultThinking);
+  const thinkingLabel =
+    thinkingOptions.find((t) => t.id === effectiveThinking)?.label ?? (effectiveThinking ? effectiveThinking : "Thinking");
+
+  const update = useMutation({
+    mutationFn: (patch: { model: string | null; thinking: ThinkingLevel | null }) => save(patch),
+    onMutate: (patch) => {
+      // Optimistic, like the native picker.
+      queryClient.setQueryData<BtwOptions>(["btw", "options", agentId], (prev) =>
+        prev ? { ...prev, model: patch.model, thinking: patch.thinking } : prev,
+      );
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["btw", "options"] }),
+  });
+
+  const pickModel = (id: string | null) => {
+    setMenu(null);
+    // Drop a saved thinking level the new model doesn't offer.
+    const next = id ? models.find((m) => m.id === id) : models.find((m) => m.id === data?.agentModel);
+    const keep = data?.thinking && (!next || next.thinkingOptions.some((t) => t.id === data.thinking)) ? data.thinking : null;
+    update.mutate({ model: id, thinking: keep });
+  };
+  const pickThinking = (id: ThinkingLevel | null) => {
+    setMenu(null);
+    update.mutate({ model: data?.model ?? null, thinking: id });
+  };
+
+  const canSend = !!draft.trim() && !sending && !busy;
+
+  const pill = (key: Exclude<Menu, null>, icon: string, label: string) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={key === "model" ? "Side-answer model" : "Thinking level"}
+      onPress={() => setMenu(menu === key ? null : key)}
+      style={(state) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 5,
+        flexShrink: 1,
+        minWidth: 0,
+        paddingHorizontal: 7,
+        paddingVertical: 5,
+        borderRadius: 7,
+        backgroundColor: isHovered(state) || menu === key ? c.surface2 : "transparent",
+      })}
+    >
+      <Icon name={icon} size={14} color={c.foregroundMuted} />
+      <Text numberOfLines={1} style={{ color: c.foreground, fontSize: 13, flexShrink: 1 }}>
+        {label}
+      </Text>
+      <Icon name="ChevronDown" size={13} color={c.foregroundMuted} />
+    </Pressable>
+  );
+
+  return (
+    <View style={{ padding: compact ? 8 : 10, zIndex: 10 }}>
+      {menu ? (
+        <>
+          {/* Tap outside closes the menu. */}
+          <Pressable
+            accessibilityLabel="Close menu"
+            onPress={() => setMenu(null)}
+            style={{ position: "absolute", left: -2000, right: -2000, top: -4000, bottom: -2000 }}
+          />
+          <View
+            style={{
+              position: "absolute",
+              left: compact ? 8 : 10,
+              right: compact ? 8 : 10,
+              bottom: "100%",
+              marginBottom: -4,
+              maxHeight: 340,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: c.border,
+              backgroundColor: c.surface0,
+              paddingVertical: 4,
+              shadowColor: "#000",
+              shadowOpacity: 0.12,
+              shadowRadius: 16,
+              shadowOffset: { width: 0, height: 4 },
+              elevation: 8,
+            }}
+          >
+            {menu === "model" ? (
+              <ModelMenu
+                theme={theme}
+                data={data}
+                loading={options.isLoading}
+                selected={data?.model ?? null}
+                onPick={pickModel}
+                onRefresh={() => void refresh().catch(() => {})}
+              />
+            ) : (
+              <ThinkingMenu
+                theme={theme}
+                options={thinkingOptions}
+                agentThinking={data?.agentThinking ?? null}
+                selected={data?.thinking ?? null}
+                onPick={pickThinking}
+              />
+            )}
+          </View>
+        </>
+      ) : null}
+
+      <View
+        style={{
+          borderRadius: 14,
+          borderWidth: 1,
+          borderColor: focused ? c.foregroundMuted : c.border,
+          backgroundColor: c.surface1,
+          paddingTop: 10,
+          paddingBottom: 6,
+          paddingHorizontal: 6,
+          gap: 6,
+        }}
+      >
+        <TextInput
+          value={draft}
+          onChangeText={onChangeDraft}
+          placeholder={placeholder}
+          placeholderTextColor={c.foregroundMuted}
+          multiline
+          autoFocus
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onKeyPress={(e) => {
+            // Enter sends, Shift+Enter adds a line (web / desktop).
+            const native = e.nativeEvent as { key?: string; shiftKey?: boolean; isComposing?: boolean };
+            if (Platform.OS === "web" && native.key === "Enter" && !native.shiftKey && !native.isComposing) {
+              (e as unknown as { preventDefault?: () => void }).preventDefault?.();
+              if (canSend) onSubmit();
+            }
+          }}
+          style={[
+            {
+              minHeight: 40,
+              maxHeight: 160,
+              paddingHorizontal: 6,
+              paddingVertical: 0,
+              color: c.foreground,
+              fontSize: 14,
+              lineHeight: 20,
+              textAlignVertical: "top",
+            },
+            Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : null,
+          ]}
+        />
+
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flex: 1, minWidth: 0 }}>
+            {pill("model", "Box", data ? labelFor(models, effectiveModelId) : "Model")}
+            {thinkingOptions.length ? pill("thinking", "Brain", thinkingLabel) : null}
+          </View>
+          {busy ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Stop"
+              onPress={onStop}
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: 15,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: c.statusDanger,
+              }}
+            >
+              <View style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: "#fff" }} />
+            </Pressable>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Ask"
+              disabled={!canSend}
+              onPress={onSubmit}
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: 15,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: canSend ? c.foreground : c.surface2,
+              }}
+            >
+              <Icon name="ArrowUp" size={16} color={canSend ? c.surface0 : c.foregroundMuted} />
+            </Pressable>
+          )}
+        </View>
+      </View>
+      {update.error ? <Text style={{ color: c.statusDanger, fontSize: 11, marginTop: 4 }}>{update.error.message}</Text> : null}
+    </View>
+  );
+}
+
+function MenuItem({
+  theme,
+  title,
+  subtitle,
+  selected,
+  onPress,
+}: {
+  theme: PluginTheme;
+  title: string;
+  subtitle?: string | null;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  const c = theme.colors;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={(state) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        marginHorizontal: 4,
+        paddingHorizontal: 8,
+        paddingVertical: 7,
+        borderRadius: 7,
+        backgroundColor: isHovered(state) ? c.surface2 : "transparent",
+      })}
+    >
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text numberOfLines={1} style={{ color: c.foreground, fontSize: 13 }}>
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 11 }}>
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
+      {selected ? <Icon name="Check" size={14} color={c.foreground} /> : null}
+    </Pressable>
+  );
+}
+
+function SectionLabel({ theme, children }: { theme: PluginTheme; children: string }) {
+  return (
+    <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11, paddingHorizontal: 12, paddingTop: 6, paddingBottom: 2 }}>
+      {children}
+    </Text>
+  );
+}
+
+function ModelMenu({
+  theme,
+  data,
+  loading,
+  selected,
+  onPick,
+  onRefresh,
+}: {
+  theme: PluginTheme;
+  data: BtwOptions | null;
+  loading: boolean;
+  selected: string | null;
+  onPick: (id: string | null) => void;
+  onRefresh: () => void;
+}) {
+  const c = theme.colors;
+  const [search, setSearch] = useState("");
+  const models = data?.models ?? [];
+  const filtered = useMemo(() => {
+    const terms = search.toLowerCase().split(/\s+/).filter(Boolean);
+    return models.filter((m) => terms.every((t) => `${m.label} ${m.id}`.toLowerCase().includes(t)));
+  }, [models, search]);
+  const agentLabel = data?.agentModel ? labelFor(models, data.agentModel) : null;
+
+  return (
+    <View style={{ maxHeight: 330 }}>
+      {models.length > SEARCH_THRESHOLD ? (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            marginHorizontal: 8,
+            marginTop: 4,
+            marginBottom: 4,
+            paddingHorizontal: 8,
+            borderRadius: 7,
+            backgroundColor: c.surface1,
+          }}
+        >
+          <Icon name="Search" size={13} color={c.foregroundMuted} />
+          <TextInput
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search models"
+            placeholderTextColor={c.foregroundMuted}
+            autoFocus
+            style={[
+              { flex: 1, paddingVertical: 6, color: c.foreground, fontSize: 13 },
+              Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : null,
+            ]}
+          />
+        </View>
+      ) : null}
+      <ScrollView style={{ flexGrow: 0 }} keyboardShouldPersistTaps="handled">
+        {!search ? (
+          <MenuItem
+            theme={theme}
+            title="Same as agent"
+            subtitle={agentLabel ?? "Pi's default model"}
+            selected={selected === null}
+            onPress={() => onPick(null)}
+          />
+        ) : null}
+        {filtered.length ? <SectionLabel theme={theme}>Pi</SectionLabel> : null}
+        {filtered.map((m) => (
+          <MenuItem key={m.id} theme={theme} title={m.label} subtitle={m.label === m.id ? null : m.id} selected={selected === m.id} onPress={() => onPick(m.id)} />
+        ))}
+        {loading ? <SectionLabel theme={theme}>Loading models…</SectionLabel> : null}
+        {!loading && !filtered.length && search ? <SectionLabel theme={theme}>No matching models</SectionLabel> : null}
+        {data?.modelsError ? (
+          <Text style={{ color: c.statusWarning, fontSize: 11, paddingHorizontal: 12, paddingVertical: 4 }}>{data.modelsError}</Text>
+        ) : null}
+      </ScrollView>
+      <Pressable accessibilityRole="button" onPress={onRefresh} style={{ paddingHorizontal: 12, paddingVertical: 6 }}>
+        <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>Refresh models</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function ThinkingMenu({
+  theme,
+  options,
+  agentThinking,
+  selected,
+  onPick,
+}: {
+  theme: PluginTheme;
+  options: readonly ThinkingOption[];
+  agentThinking: string | null;
+  selected: string | null;
+  onPick: (id: ThinkingLevel | null) => void;
+}) {
+  const agentLabel = options.find((o) => o.id === agentThinking)?.label ?? agentThinking;
+  return (
+    <ScrollView style={{ flexGrow: 0 }}>
+      <MenuItem
+        theme={theme}
+        title="Same as agent"
+        subtitle={agentLabel ?? null}
+        selected={selected === null}
+        onPress={() => onPick(null)}
+      />
+      {options.map((o) => {
+        const level = asLevel(o.id);
+        return level ? (
+          <MenuItem key={o.id} theme={theme} title={o.label} selected={selected === o.id} onPress={() => onPick(level)} />
+        ) : null;
+      })}
+    </ScrollView>
+  );
+}

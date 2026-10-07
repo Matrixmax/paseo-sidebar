@@ -2,7 +2,7 @@ import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin
 import { readAgentRecord } from "./server/agent-record";
 import { findBinary } from "./server/bin";
 import { readConfig, writeConfig } from "./server/config";
-import { listPiModels } from "./server/models";
+import { listModels } from "./server/models";
 import { ThreadManager } from "./server/threads";
 import { transcriptFromTimeline } from "./server/transcript";
 import { askRpc, discardRpc, getThreadRpc, optionsRpc, setOptionsRpc, stopRpc } from "./shared/rpc";
@@ -28,13 +28,21 @@ export default function contribute(server: PluginServerContext) {
   server.handle(stopRpc, ({ threadId }) => threads.stop(threadId));
   server.handle(discardRpc, ({ threadId }) => threads.discard(threadId));
 
-  server.handle(optionsRpc, async ({ agentId, refresh }) => {
+  server.handle(optionsRpc, async ({ agentId, refresh }, context) => {
+    paseo = context.paseo;
     const config = readConfig();
     const record = agentId ? readAgentRecord(agentId) : null;
-    const { models, error } = await listPiModels(findBinary("pi"), refresh === true);
+    const api = context.paseo;
+    const { models, source, error } = await listModels({
+      catalog: () =>
+        api.providers.listModels("pi" as Parameters<typeof api.providers.listModels>[0], record?.cwd ? { cwd: record.cwd } : {}),
+      pi: findBinary("pi"),
+      refresh: refresh === true,
+    });
     return {
       models,
       modelsError: error,
+      modelsSource: source,
       model: config.model,
       thinking: config.thinking,
       agentModel: record?.provider === "pi" ? record.model : null,
