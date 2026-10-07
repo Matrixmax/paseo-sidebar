@@ -1,5 +1,6 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { BtwDockPanel } from "./client/Dock";
+import { installSelectionMenu } from "./client/selection";
 import { BTW_PANEL, btw } from "./client/store";
 import { askRpc } from "./shared/rpc";
 
@@ -40,5 +41,30 @@ export default function contribute(client: PluginClientContext) {
     onSelect: ({ openPanel }) => openPanel(BTW_PANEL, { location: "explorer" }),
   });
 
-  return () => {};
+  // Cursor-style: select text in an agent view, right-click → "Add to btw". The selection is
+  // quoted into the btw composer and the panel opens; nothing is sent until you press Enter.
+  const removeSelectionMenu = installSelectionMenu({
+    onAdd(text, target) {
+      btw.addQuote(target.agentId, text);
+      void openFor(target.agentId, target.workspaceId);
+    },
+  });
+
+  async function openFor(agentId: string, workspaceId: string | null) {
+    let ws = workspaceId;
+    if (!ws) {
+      try {
+        const handle = client.paseo.agents.ref(agentId);
+        await handle.refresh();
+        ws = handle.workspaceId;
+      } catch {
+        ws = null;
+      }
+    }
+    if (ws) client.openPanel(BTW_PANEL, { workspaceId: ws, agentId, location: "explorer" });
+  }
+
+  return () => {
+    removeSelectionMenu();
+  };
 }

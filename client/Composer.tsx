@@ -2,13 +2,19 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import type { BtwOptions, PiModel, ThinkingLevel, ThinkingOption } from "../shared/model";
 import { THINKING_LEVELS } from "../shared/model";
+import { type BtwQuote, quotePreview } from "../shared/quote";
 import { optionsRpc, setOptionsRpc } from "../shared/rpc";
 
 type Menu = "model" | "thinking" | null;
+
+function lineCount(text: string): string {
+  const n = text.split("\n").length;
+  return n > 1 ? `${n} lines` : `${text.length} chars`;
+}
 
 /** react-native-web adds `hovered` to Pressable state; native platforms don't. */
 function isHovered(state: unknown): boolean {
@@ -45,6 +51,9 @@ export function Composer({
   compact,
   draft,
   onChangeDraft,
+  quotes,
+  quoteRevision,
+  onRemoveQuote,
   placeholder,
   busy,
   sending,
@@ -56,6 +65,9 @@ export function Composer({
   compact: boolean;
   draft: string;
   onChangeDraft: (text: string) => void;
+  quotes: readonly BtwQuote[];
+  quoteRevision: number;
+  onRemoveQuote: (id: string) => void;
   placeholder: string;
   busy: boolean;
   sending: boolean;
@@ -108,7 +120,12 @@ export function Composer({
     update.mutate({ model: data?.model ?? null, thinking: id });
   };
 
-  const canSend = !!draft.trim() && !sending && !busy;
+  const canSend = (!!draft.trim() || quotes.length > 0) && !sending && !busy;
+  const input = useRef<{ focus(): void } | null>(null);
+  // "Add to btw" from a right-click: put the cursor in the box, ready to type the question.
+  useEffect(() => {
+    if (quoteRevision) setTimeout(() => input.current?.focus(), 50);
+  }, [quoteRevision]);
 
   const pill = (key: Exclude<Menu, null>, icon: string, label: string) => (
     <Pressable
@@ -199,10 +216,50 @@ export function Composer({
           gap: 6,
         }}
       >
+        {quotes.length ? (
+          <View style={{ gap: 4, paddingHorizontal: 4 }}>
+            {quotes.map((quote) => (
+              <View
+                key={quote.id}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                  paddingLeft: 8,
+                  paddingRight: 4,
+                  paddingVertical: 4,
+                  borderRadius: 7,
+                  borderLeftWidth: 2,
+                  borderLeftColor: c.foregroundMuted,
+                  backgroundColor: c.surface2,
+                }}
+              >
+                <Icon name="Quote" size={12} color={c.foregroundMuted} />
+                <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: c.foregroundMuted, fontSize: 12 }}>
+                  {quotePreview(quote.text, 120)}
+                </Text>
+                <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>{lineCount(quote.text)}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Remove quote"
+                  onPress={() => onRemoveQuote(quote.id)}
+                  style={(state) => ({
+                    padding: 3,
+                    borderRadius: 5,
+                    backgroundColor: isHovered(state) ? c.surface1 : "transparent",
+                  })}
+                >
+                  <Icon name="X" size={12} color={c.foregroundMuted} />
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        ) : null}
         <TextInput
+          ref={input as never}
           value={draft}
           onChangeText={onChangeDraft}
-          placeholder={placeholder}
+          placeholder={quotes.length ? "Ask about the selection… (Enter: explain it)" : placeholder}
           placeholderTextColor={c.foregroundMuted}
           multiline
           autoFocus

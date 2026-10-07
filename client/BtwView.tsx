@@ -9,7 +9,8 @@ import { askRpc, discardRpc, stopRpc } from "../shared/rpc";
 import { Markdown } from "./Markdown";
 import { Composer } from "./Composer";
 import { useThread } from "./queries";
-import { btw, useBtwState } from "./store";
+import { btw, NO_QUOTES, useBtwState } from "./store";
+import { composeQuestion, splitQuestion } from "../shared/quote";
 
 const ENGINE_LABEL: Record<BtwEngine, string> = {
   "claude-fork": "Claude fork",
@@ -71,17 +72,37 @@ function useStyles(theme: PluginTheme, compact: boolean) {
 
 type Styles = ReturnType<typeof useStyles>;
 
+/** The user's bubble; quoted selections show as muted blocks above the question. */
+function Question({ text, styles, theme }: { text: string; styles: Styles; theme: PluginTheme }) {
+  const { quotes, rest } = splitQuestion(text);
+  return (
+    <View style={[styles.question, { gap: 6 }]}>
+      {quotes.map((quote, i) => (
+        <View
+          key={i}
+          style={{ borderLeftWidth: 2, borderLeftColor: theme.colors.foregroundMuted, paddingLeft: 7 }}
+        >
+          <Text style={[styles.questionText, { color: theme.colors.foregroundMuted }]} numberOfLines={6} selectable>
+            {quote}
+          </Text>
+        </View>
+      ))}
+      {rest ? (
+        <Text style={styles.questionText} selectable>
+          {rest}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 function Turn({ turn, styles, theme }: { turn: BtwTurn; styles: Styles; theme: PluginTheme }) {
   const [showThinking, setShowThinking] = useState(false);
   const streaming = turn.status === "streaming";
   const seconds = ((turn.endedAt ?? Date.now()) - turn.startedAt) / 1000;
   return (
     <View style={styles.turn}>
-      <View style={styles.question}>
-        <Text style={styles.questionText} selectable>
-          {turn.question}
-        </Text>
-      </View>
+      <Question text={turn.question} styles={styles} theme={theme} />
       {turn.thinking ? (
         <Pressable accessibilityRole="button" onPress={() => setShowThinking(!showThinking)}>
           <Text style={styles.thinkingToggle}>
@@ -132,6 +153,8 @@ export function BtwView({
   const stop = useRpc(stopRpc);
   const discard = useRpc(discardRpc);
   const [draft, setDraft] = useState("");
+  const quotes = useBtwState((s) => s.quotesByAgent[agentId] ?? NO_QUOTES);
+  const quoteRevision = useBtwState((s) => s.quoteRevision);
   const scroll = useRef<{ scrollToEnd(options?: { animated?: boolean }): void } | null>(null);
 
   // Adopt the agent's latest thread (e.g. after an app reload) so follow-ups continue it.
@@ -143,12 +166,13 @@ export function BtwView({
     mutationFn: (question: string) => ask({ agentId, threadId: thread?.id, question }),
     onSuccess: ({ threadId }) => {
       setDraft("");
+      btw.clearQuotes(agentId);
       btw.setThread(agentId, threadId);
     },
   });
 
   const submit = () => {
-    const question = draft.trim();
+    const question = composeQuestion(quotes, draft);
     if (question && !thread?.busy && !send.isPending) send.mutate(question);
   };
 
@@ -195,6 +219,9 @@ export function BtwView({
         compact={compact}
         draft={draft}
         onChangeDraft={setDraft}
+        quotes={quotes}
+        quoteRevision={quoteRevision}
+        onRemoveQuote={(id) => btw.removeQuote(agentId, id)}
         placeholder={thread?.turns.length ? "Follow up…" : "Ask a side question…"}
         busy={!!thread?.busy}
         sending={send.isPending}
