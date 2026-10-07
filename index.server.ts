@@ -1,7 +1,11 @@
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
+import { readAgentRecord } from "./server/agent-record";
+import { findBinary } from "./server/bin";
+import { readConfig, writeConfig } from "./server/config";
+import { listPiModels } from "./server/models";
 import { ThreadManager } from "./server/threads";
 import { transcriptFromTimeline } from "./server/transcript";
-import { askRpc, discardRpc, getThreadRpc, stopRpc } from "./shared/rpc";
+import { askRpc, discardRpc, getThreadRpc, optionsRpc, setOptionsRpc, stopRpc } from "./shared/rpc";
 
 export default function contribute(server: PluginServerContext) {
   // The Paseo API is only handed to RPC handlers; keep the latest for the timeline fallback.
@@ -23,5 +27,24 @@ export default function contribute(server: PluginServerContext) {
   server.handle(getThreadRpc, (input) => threads.get(input));
   server.handle(stopRpc, ({ threadId }) => threads.stop(threadId));
   server.handle(discardRpc, ({ threadId }) => threads.discard(threadId));
+
+  server.handle(optionsRpc, async ({ agentId, refresh }) => {
+    const config = readConfig();
+    const record = agentId ? readAgentRecord(agentId) : null;
+    const { models, error } = await listPiModels(findBinary("pi"), refresh === true);
+    return {
+      models,
+      modelsError: error,
+      model: config.model,
+      thinking: config.thinking,
+      agentModel: record?.provider === "pi" ? record.model : null,
+      agentThinking: record?.provider === "pi" ? record.thinking : null,
+    };
+  });
+  server.handle(setOptionsRpc, ({ model, thinking }) => {
+    writeConfig({ model, thinking });
+    return { ok: true };
+  });
+
   return () => threads.dispose();
 }

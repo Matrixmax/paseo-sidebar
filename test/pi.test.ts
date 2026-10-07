@@ -86,10 +86,10 @@ test("pi-fork answers from a private copy and never touches the parent session",
   fs.writeFileSync(parent, '{"type":"session","id":"p"}\n{"type":"message"}\n');
   const before = fs.readFileSync(parent, "utf8");
   const manager = new ThreadManager({
-    readAgent: (id) => ({ id, provider: "pi", cwd, sessionId: "p", nativeHandle: parent, model: "magpie/agent-model" }),
+    readAgent: (id) => ({ id, provider: "pi", cwd, sessionId: "p", nativeHandle: parent, model: "magpie/agent-model", thinking: "high" }),
     findBinary: (name) => (name === "pi" ? pi : null),
     fetchTranscript: async () => assert.fail("pi-fork must not need the timeline"),
-    readConfig: () => ({ model: null, contextEngine: null }),
+    readConfig: () => ({ model: null, thinking: null, contextEngine: null }),
     tmpRoot: tmp,
   });
 
@@ -105,6 +105,7 @@ test("pi-fork answers from a private copy and never touches the parent session",
   assert.notEqual(forkFile, parent);
   assert.ok(fs.existsSync(forkFile));
   assert.equal(args[args.indexOf("--model") + 1], "magpie/agent-model");
+  assert.equal(args[args.indexOf("--thinking") + 1], "high", "agent thinking is inherited");
   assert.equal(args.at(-1), "what are we doing?");
   assert.equal(fs.realpathSync(fs.readFileSync(`${pi}.argv.cwd`, "utf8").trim()), fs.realpathSync(cwd));
   assert.equal(fs.readFileSync(parent, "utf8"), before);
@@ -125,26 +126,27 @@ test("config model overrides the agent model", async () => {
   const parent = path.join(tmp, "parent2.jsonl");
   fs.writeFileSync(parent, "{}\n");
   const manager = new ThreadManager({
-    readAgent: (id) => ({ id, provider: "pi", cwd: tmp, sessionId: null, nativeHandle: parent, model: "agent/model" }),
+    readAgent: (id) => ({ id, provider: "pi", cwd: tmp, sessionId: null, nativeHandle: parent, model: "agent/model", thinking: "high" }),
     findBinary: (name) => (name === "pi" ? pi : null),
     fetchTranscript: async () => "",
-    readConfig: () => ({ model: "cheap/fast", contextEngine: null }),
+    readConfig: () => ({ model: "cheap/fast", thinking: "low", contextEngine: null }),
     tmpRoot: tmp,
   });
   const { threadId } = await manager.ask({ agentId: "a2", question: "q" });
   await settle(manager, threadId);
   const args = argv(pi);
   assert.equal(args[args.indexOf("--model") + 1], "cheap/fast");
+  assert.equal(args[args.indexOf("--thinking") + 1], "low", "config thinking wins");
   manager.dispose();
 });
 
 test("other providers (codex) fall back to the timeline answered by pi", async () => {
   const pi = fakePi("ok!");
   const manager = new ThreadManager({
-    readAgent: (id) => ({ id, provider: "codex", cwd: tmp, sessionId: "s", nativeHandle: null, model: null }),
+    readAgent: (id) => ({ id, provider: "codex", cwd: tmp, sessionId: "s", nativeHandle: null, model: null, thinking: null }),
     findBinary: (name) => (name === "pi" ? pi : null),
     fetchTranscript: async () => "User: hello\n\nAssistant: hi",
-    readConfig: () => ({ model: null, contextEngine: null }),
+    readConfig: () => ({ model: null, thinking: null, contextEngine: null }),
     tmpRoot: tmp,
   });
   const { threadId } = await manager.ask({ agentId: "a3", question: "summarize" });
@@ -161,10 +163,10 @@ test("other providers (codex) fall back to the timeline answered by pi", async (
 test("a pi agent whose session file is gone falls back to the timeline", async () => {
   const pi = fakePi();
   const manager = new ThreadManager({
-    readAgent: (id) => ({ id, provider: "pi", cwd: tmp, sessionId: null, nativeHandle: "/nope.jsonl", model: null }),
+    readAgent: (id) => ({ id, provider: "pi", cwd: tmp, sessionId: null, nativeHandle: "/nope.jsonl", model: null, thinking: null }),
     findBinary: (name) => (name === "pi" ? pi : null),
     fetchTranscript: async () => "User: x",
-    readConfig: () => ({ model: null, contextEngine: null }),
+    readConfig: () => ({ model: null, thinking: null, contextEngine: null }),
     tmpRoot: tmp,
   });
   const { threadId } = await manager.ask({ agentId: "a4", question: "q" });
@@ -181,11 +183,11 @@ test("contextSpec honours the preferred engine and still works without it", () =
 });
 
 test("readConfig tolerates a missing or malformed file", () => {
-  assert.deepEqual(readConfig(path.join(tmp, "missing.json")), { model: null, contextEngine: null });
+  assert.deepEqual(readConfig(path.join(tmp, "missing.json")), { model: null, thinking: null, contextEngine: null });
   const bad = path.join(tmp, "bad.json");
   fs.writeFileSync(bad, "{not json");
-  assert.deepEqual(readConfig(bad), { model: null, contextEngine: null });
+  assert.deepEqual(readConfig(bad), { model: null, thinking: null, contextEngine: null });
   const good = path.join(tmp, "good.json");
   fs.writeFileSync(good, JSON.stringify({ model: " magpie/x ", contextEngine: "pi" }));
-  assert.deepEqual(readConfig(good), { model: "magpie/x", contextEngine: "pi" });
+  assert.deepEqual(readConfig(good), { model: "magpie/x", thinking: null, contextEngine: "pi" });
 });

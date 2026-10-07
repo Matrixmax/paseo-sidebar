@@ -1,6 +1,6 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
-import { threadSchema } from "./model";
+import { optionsSchema, thinkingSchema, threadSchema } from "./model";
 
 export const askRpc = defineRpc({
   name: "btw.ask",
@@ -23,6 +23,20 @@ export const getThreadRpc = defineRpc({
 export const stopRpc = defineRpc({
   name: "btw.stop",
   input: z.object({ threadId: z.string() }),
+  output: z.object({ ok: z.boolean() }),
+});
+
+/** Pi models available on the daemon host, plus the saved model / thinking choice. */
+export const optionsRpc = defineRpc({
+  name: "btw.options",
+  input: z.object({ agentId: z.string().optional(), refresh: z.boolean().optional() }),
+  output: optionsSchema,
+});
+
+/** Saves the side-answer model / thinking (null = same as the agent) to ~/.paseo/btw-pi.json. */
+export const setOptionsRpc = defineRpc({
+  name: "btw.setOptions",
+  input: z.object({ model: z.string().nullable(), thinking: thinkingSchema.nullable() }),
   output: z.object({ ok: z.boolean() }),
 });
 

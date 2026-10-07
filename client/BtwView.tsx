@@ -6,6 +6,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import type { BtwEngine, BtwTurn } from "../shared/model";
 import { askRpc, discardRpc, stopRpc } from "../shared/rpc";
+import { Markdown } from "./Markdown";
+import { OptionsChip } from "./Options";
 import { useThread } from "./queries";
 import { btw, useBtwState } from "./store";
 
@@ -106,7 +108,7 @@ function useStyles(theme: PluginTheme, compact: boolean) {
 
 type Styles = ReturnType<typeof useStyles>;
 
-function Turn({ turn, styles }: { turn: BtwTurn; styles: Styles }) {
+function Turn({ turn, styles, theme }: { turn: BtwTurn; styles: Styles; theme: PluginTheme }) {
   const [showThinking, setShowThinking] = useState(false);
   const streaming = turn.status === "streaming";
   const seconds = ((turn.endedAt ?? Date.now()) - turn.startedAt) / 1000;
@@ -129,12 +131,7 @@ function Turn({ turn, styles }: { turn: BtwTurn; styles: Styles }) {
           ) : null}
         </Pressable>
       ) : null}
-      {turn.answer || streaming ? (
-        <Text style={styles.answer} selectable>
-          {turn.answer}
-          {streaming ? "▍" : ""}
-        </Text>
-      ) : null}
+      {turn.answer || streaming ? <Markdown source={turn.answer} theme={theme} cursor={streaming} /> : null}
       {turn.status === "error" ? <Text style={styles.error}>{turn.error ?? "Failed"}</Text> : null}
       {turn.status !== "streaming" ? (
         <Text style={styles.meta}>
@@ -203,6 +200,7 @@ export function BtwView({
         <Text style={styles.badge} numberOfLines={1}>
           {thread ? `${ENGINE_LABEL[thread.engine]} · throwaway` : "Side question · throwaway fork"}
         </Text>
+        <OptionsChip agentId={agentId} theme={theme} />
         {thread ? (
           <Pressable accessibilityRole="button" accessibilityLabel="Start a new side thread" onPress={startOver} style={styles.action}>
             <Text style={styles.actionText}>New</Text>
@@ -223,7 +221,7 @@ export function BtwView({
             session: the agent never sees it and nothing is added to its history.
           </Text>
         ) : (
-          thread.turns.map((turn) => <Turn key={turn.id} turn={turn} styles={styles} />)
+          thread.turns.map((turn) => <Turn key={turn.id} turn={turn} styles={styles} theme={theme} />)
         )}
         {send.error ? <Text style={styles.error}>{send.error.message}</Text> : null}
         {query.error ? <Text style={styles.error}>{query.error.message}</Text> : null}

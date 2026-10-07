@@ -15,17 +15,21 @@ The answer streams into a **btw** panel in the right sidebar. Nothing is written
 | Claude Code / omp | Real fork | Unchanged |
 
 Other changes:
+- **Markdown answers**: headings, lists, quotes, code blocks (with Copy), links and GFM tables (column alignment, horizontal scroll, CJK-aware widths). Upstream renders plain text.
+- **Model / thinking picker**: the chip in the panel header lists the models `pi --list-models` reports on the daemon host (searchable), plus thinking levels `off`…`max`. "Same as agent" follows the Pi agent's own model and thinking. Saved to the config file below and applied from the next question.
 - Plugin id is `btw-pi`, so it never collides with an installed upstream `btw`.
 - Optional config file `~/.paseo/btw-pi.json`, read on every question (no reload needed):
 
   ```json
   {
     "model": "magpie/cursor/claude-opus-5-5-fast",
+    "thinking": "low",
     "contextEngine": "pi"
   }
   ```
 
   - `model`: Pi model for side answers. Unset means the Pi agent's own model (Pi fork) or Pi's default model (timeline mode).
+  - `thinking`: `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`. Unset means the Pi agent's thinking level (Pi fork) or Pi's default.
   - `contextEngine`: which CLI answers in timeline mode (`pi` / `claude` / `omp`). Unset means claude, then omp, then pi.
 
 ## Install
@@ -52,5 +56,6 @@ npm run typecheck && npm test
 
 - The Pi fork is a snapshot taken at the first question. Later progress of the main agent is not seen until you press **New**.
 - Side answers have no tools. They answer from what is already in context.
-- Answers render as plain text (no Markdown), as upstream.
+- The picker sets Pi's model and thinking. Claude/omp agents keep their own settings.
+- Markdown is a built-in subset: no images, footnotes, or nested block elements inside list items.
 - If Pi reports `EEXIST ... .lock`, a running Pi briefly holds `~/.pi/agent/*.json.lock`; ask again.

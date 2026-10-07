@@ -5,7 +5,7 @@ import path from "node:path";
 import type { BtwEngine, BtwThread, BtwTurn } from "../shared/model";
 import { type AgentRecord, readAgentRecord } from "./agent-record";
 import { findBinary } from "./bin";
-import { type BtwConfig, readConfig } from "./config";
+import { asThinking, type BtwConfig, readConfig } from "./config";
 import {
   claudeForkSpec,
   contextSpec,
@@ -205,6 +205,7 @@ export class ThreadManager {
           forkDir: thread.forkDir,
           cwd,
           model: config.model ?? record.model,
+          thinking: config.thinking ?? asThinking(record.thinking),
           prompt: question,
         }),
       };
@@ -215,6 +216,7 @@ export class ThreadManager {
       omp: this.findBinary("omp"),
       pi: this.findBinary("pi"),
       piModel: config.model,
+      piThinking: config.thinking,
       prefer: config.contextEngine,
       transcript,
       prompt: sidePrompt(previous, question),

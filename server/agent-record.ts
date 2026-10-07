@@ -13,6 +13,8 @@ export interface AgentRecord {
   /** Provider-native handle: omp's session file path; Claude repeats the session id. */
   nativeHandle: string | null;
   model: string | null;
+  /** Paseo thinking option of the agent ("high", …), if any. */
+  thinking: string | null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -53,6 +55,7 @@ export function readAgentRecord(agentId: string, home = PASEO_HOME): AgentRecord
       sessionId: str(persistence?.sessionId) ?? str(runtime?.sessionId),
       nativeHandle: str(persistence?.nativeHandle),
       model: str(runtime?.model) ?? str(config?.model) ?? str(metadata?.model),
+      thinking: str(runtime?.thinkingOptionId) ?? str(config?.thinkingOptionId),
     };
   }
   return null;

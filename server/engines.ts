@@ -103,10 +103,12 @@ export function piForkSpec(input: {
   forkDir: string;
   cwd: string;
   model: string | null;
+  thinking?: string | null;
   prompt: string;
 }): SpawnSpec {
   const args = ["-p", "--session", input.forkFile, "--session-dir", input.forkDir, "--no-tools", "--mode", "json"];
   if (input.model) args.push("--model", input.model);
+  if (input.thinking) args.push("--thinking", input.thinking);
   args.push("--append-system-prompt", SIDE_SYSTEM_PROMPT, capTail(input.prompt));
   return { command: input.pi, args, cwd: input.cwd };
 }
@@ -120,6 +122,7 @@ export function contextSpec(input: {
   pi?: string | null;
   /** Pi model for the pi answerer; null uses Pi's default model. */
   piModel?: string | null;
+  piThinking?: string | null;
   /** Try this CLI first when it is installed. */
   prefer?: ContextEngine | null;
   transcript: string;
@@ -135,6 +138,7 @@ export function contextSpec(input: {
     if (engine === "pi" && input.pi) {
       const args = ["-p", "--no-session", "--no-tools", "--mode", "json"];
       if (input.piModel) args.push("--model", input.piModel);
+      if (input.piThinking) args.push("--thinking", input.piThinking);
       args.push(prompt);
       return { parser: "omp", spec: { command: input.pi, args, cwd: input.cwd } };
     }

@@ -1,6 +1,6 @@
 {
   "name": "paseo-btw-pi",
-  "version": "0.2.0-pi.1",
+  "version": "0.2.0-pi.2",
   "files": [
     "paseo-plugin.json",
     "index.client.ts",
