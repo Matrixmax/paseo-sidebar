@@ -7,7 +7,7 @@ import { THINKING_LEVELS, type ThinkingLevel } from "../shared/model";
  * User config, read on every question so edits apply without a reload. The btw panel's settings
  * write it too.
  *
- *   ~/.paseo/btw-pi.json
+ *   ~/.paseo/paseo-sidebar.json   (falls back to the old ~/.paseo/btw-pi.json if only that exists)
  *   {
  *     "model": "magpie/cursor/claude-opus-5-5-fast",  // Pi model for side answers; unset = same as the agent
  *     "thinking": "low",                               // off|minimal|low|medium|high|xhigh|max; unset = same as the agent
@@ -23,7 +23,15 @@ export interface BtwConfig {
 }
 
 const PASEO_HOME = process.env.PASEO_HOME ?? path.join(os.homedir(), ".paseo");
-export const CONFIG_PATH = path.join(PASEO_HOME, "btw-pi.json");
+export const CONFIG_PATH = path.join(PASEO_HOME, "paseo-sidebar.json");
+/** Name used before the project was renamed to paseo-sidebar. */
+export const LEGACY_CONFIG_PATH = path.join(PASEO_HOME, "btw-pi.json");
+
+/** Where settings are read from: the new file, or the legacy one if only that exists. */
+function sourceFor(file: string): string {
+  if (file === CONFIG_PATH && !fs.existsSync(CONFIG_PATH) && fs.existsSync(LEGACY_CONFIG_PATH)) return LEGACY_CONFIG_PATH;
+  return file;
+}
 
 export function asThinking(value: unknown): ThinkingLevel | null {
   return typeof value === "string" && (THINKING_LEVELS as readonly string[]).includes(value)
@@ -41,7 +49,7 @@ function readRaw(file: string): Record<string, unknown> {
 }
 
 export function readConfig(file = CONFIG_PATH): BtwConfig {
-  const value = readRaw(file);
+  const value = readRaw(sourceFor(file));
   const model = typeof value.model === "string" && value.model.trim() ? value.model.trim() : null;
   const engine = value.contextEngine;
   const contextEngine = engine === "pi" || engine === "claude" || engine === "omp" ? engine : null;
@@ -50,7 +58,8 @@ export function readConfig(file = CONFIG_PATH): BtwConfig {
 
 /** Updates model / thinking, keeping any other keys in the file. null removes the override. */
 export function writeConfig(patch: { model: string | null; thinking: ThinkingLevel | null }, file = CONFIG_PATH): BtwConfig {
-  const value = readRaw(file);
+  // Carries legacy settings over; from then on only the new file is used.
+  const value = readRaw(sourceFor(file));
   if (patch.model) value.model = patch.model;
   else delete value.model;
   if (patch.thinking) value.thinking = patch.thinking;

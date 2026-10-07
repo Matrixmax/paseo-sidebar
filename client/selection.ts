@@ -20,7 +20,7 @@ export interface SelectionMenuOptions {
   onAdd(text: string, target: SelectionTarget): void;
 }
 
-const MENU_ID = "paseo-btw-pi-selection-menu";
+const MENU_ID = "paseo-sidebar-selection-menu";
 const MAX_FIBER_DEPTH = 600;
 
 export type Fiber = { memoizedProps?: unknown; return?: Fiber | null };

@@ -1,6 +1,6 @@
 {
-  "name": "paseo-btw-pi",
-  "version": "0.2.0-pi.4",
+  "name": "paseo-sidebar",
+  "version": "0.3.0",
   "files": [
     "paseo-plugin.json",
     "index.client.ts",
@@ -29,7 +29,7 @@
     "typescript": "^5.9.3",
     "zod": "^4.4.3"
   },
-  "description": "Paseo plugin: /btw side questions in a throwaway fork of the agent session. Fork of paseo-btw 0.2.0 (MIT, rekcah5) with native Pi support.",
+  "description": "Paseo plugin: a right-sidebar side chat (/btw, right-click \"Add to btw\") answered from a throwaway fork of the agent session, with native Pi support. Fork of paseo-btw 0.2.0 (MIT, rekcah5).",
   "license": "MIT",
   "keywords": [
     "paseo",
@@ -38,7 +38,14 @@
     "claude-code",
     "omp",
     "pi",
-    "pi-coding-agent"
+    "pi-coding-agent",
+    "sidebar",
+    "side-chat"
   ],
-  "private": true
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Matrixmax/paseo-sidebar.git"
+  },
+  "homepage": "https://github.com/Matrixmax/paseo-sidebar"
 }

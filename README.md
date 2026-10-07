@@ -1,4 +1,4 @@
-# btw-pi: Paseo plugin
+# paseo-sidebar: Paseo plugin — side chat in the right sidebar (with native Pi support)
 
 Leon's fork of [`paseo-btw`](https://www.npmjs.com/package/paseo-btw) 0.2.0 (MIT, by rekcah5) with **native Pi support**.
 The original README is kept in `README.upstream.md`.
@@ -18,8 +18,8 @@ Other changes:
 - **Right-click → Add to btw** (Cursor-style, desktop/web): select text in an agent's chat, right-click, pick *Add to btw*. The selection is quoted into the btw composer (as a removable chip) and the panel opens; type a question or just press Enter ("Explain this."). Several selections can be stacked. The menu only replaces the default one when you right-click a selection inside an agent view; it also offers Copy. Paseo has no context-menu API for plugins, so this listens for `contextmenu` in the app window and finds the agent from React props (`agentId` on `AgentStreamView`); if a Paseo update changes that, you just get the normal menu.
 - **Markdown answers**: headings, lists, quotes, code blocks (with Copy), links and GFM tables (column alignment, horizontal scroll, CJK-aware widths). Upstream renders plain text.
 - **Native-style composer**: rounded input card with a toolbar below it, like Paseo's own: model pill, thinking pill (dropdown menus that open upward) and a round send / stop button. Enter sends, Shift+Enter adds a line. Model names and per-model thinking options come from Paseo's provider catalog (`providers.listModels("pi")`), falling back to `pi --list-models`. "Same as agent" follows the Pi agent's own model and thinking. Saved to the config file below and applied from the next question.
-- Plugin id is `btw-pi`, so it never collides with an installed upstream `btw`.
-- Optional config file `~/.paseo/btw-pi.json`, read on every question (no reload needed):
+- Plugin id is `paseo-sidebar` (formerly `btw-pi`), so it never collides with an installed upstream `btw`. The command is still `/btw`.
+- Optional config file `~/.paseo/paseo-sidebar.json` (an existing `~/.paseo/btw-pi.json` is still read until the first save), read on every question (no reload needed):
 
   ```json
   {
@@ -37,12 +37,13 @@ Other changes:
 
 ```bash
 paseo daemon config set pluginsEnabled true      # once
-paseo plugin install /Users/leon/WorkBuddy/2026-10-07-15-18-26/paseo-btw-pi
-paseo plugin ls                                    # btw-pi should be "running"
+paseo plugin install git:Matrixmax/paseo-sidebar   # or a local checkout:
+paseo plugin install /Users/leon/WorkBuddy/2026-10-07-15-18-26/paseo-sidebar
+paseo plugin ls                                    # paseo-sidebar should be "running"
 ```
 
-After editing the source: `paseo plugin reload btw-pi`. Logs: `paseo plugin logs btw-pi`.
-Remove: `paseo plugin remove btw-pi`.
+After editing the source: `paseo plugin reload paseo-sidebar`. Logs: `paseo plugin logs paseo-sidebar`.
+Remove: `paseo plugin remove paseo-sidebar`.
 
 Don't install it alongside upstream `btw`: both register `/btw`.
 

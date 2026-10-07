@@ -8,7 +8,7 @@ import { piForkSpec } from "../server/engines";
 import { fromPaseoCatalog, listModels, parseListModels, prettyModel } from "../server/models";
 import { parseInline, parseMarkdown, plainText } from "../shared/markdown";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "btw-pi-opt-"));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "paseo-sidebar-opt-"));
 
 // ── Markdown ────────────────────────────────────────────────────────────────
 
@@ -120,7 +120,7 @@ test("piForkSpec passes --thinking", () => {
 });
 
 test("writeConfig saves model/thinking, keeps other keys, null removes", () => {
-  const file = path.join(tmp, "btw-pi.json");
+  const file = path.join(tmp, "paseo-sidebar.json");
   fs.writeFileSync(file, JSON.stringify({ contextEngine: "pi", extra: 1 }));
   assert.deepEqual(writeConfig({ model: "magpie/x", thinking: "medium" }, file), {
     model: "magpie/x",

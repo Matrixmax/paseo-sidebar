@@ -193,7 +193,7 @@ export class ThreadManager {
       if (!pi) throw new Error("The pi CLI isn't installed on the daemon host.");
       if (!thread.forkDir) {
         // Work on a private copy, so the parent Pi session file is never written to.
-        thread.forkDir = fs.mkdtempSync(path.join(this.tmpRoot, "paseo-btw-pi-"));
+        thread.forkDir = fs.mkdtempSync(path.join(this.tmpRoot, "paseo-sidebar-"));
         fs.copyFileSync(record.nativeHandle, path.join(thread.forkDir, "fork.jsonl"));
       }
       return {

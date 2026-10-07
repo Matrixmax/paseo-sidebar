@@ -7,7 +7,7 @@ import { readConfig } from "../server/config";
 import { contextSpec, engineFor, parseOmpLine, piForkSpec } from "../server/engines";
 import { ThreadManager } from "../server/threads";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "btw-pi-test-"));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "paseo-sidebar-test-"));
 
 /** A fake `pi` that logs its argv and prints Pi-format `--mode json` events. */
 function fakePi(answer = "pong"): string {
