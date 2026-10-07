@@ -1,0 +1,7 @@
+{
+  "id": "btw-pi",
+  "description": "/btw side questions in a throwaway fork of the agent's session (Pi, Claude, omp), docked in the right sidebar",
+  "requirements": {
+    "paseo": ">=0.9.1"
+  }
+}

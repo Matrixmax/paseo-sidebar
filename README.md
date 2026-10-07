@@ -1,0 +1,56 @@
+# btw-pi: Paseo plugin
+
+Leon's fork of [`paseo-btw`](https://www.npmjs.com/package/paseo-btw) 0.2.0 (MIT, by rekcah5) with **native Pi support**.
+The original README is kept in `README.upstream.md`.
+
+`/btw <question>` asks a side question about an agent's conversation without interrupting it.
+The answer streams into a **btw** panel in the right sidebar. Nothing is written to the agent's session or timeline.
+
+## What changed vs upstream
+
+| Agent provider | Upstream 0.2.0 | This fork |
+| --- | --- | --- |
+| Pi | Timeline text → needs `claude` or `omp` | **Pi fork**: the Pi session file is copied to a temp dir and continued with `pi -p --session <copy> --no-tools --mode json`. Full session context; follow-ups reuse the copy |
+| Codex / others | Timeline text → `claude` or `omp` | Timeline text → `claude`, `omp`, **or `pi`** |
+| Claude Code / omp | Real fork | Unchanged |
+
+Other changes:
+- Plugin id is `btw-pi`, so it never collides with an installed upstream `btw`.
+- Optional config file `~/.paseo/btw-pi.json`, read on every question (no reload needed):
+
+  ```json
+  {
+    "model": "magpie/cursor/claude-opus-5-5-fast",
+    "contextEngine": "pi"
+  }
+  ```
+
+  - `model`: Pi model for side answers. Unset means the Pi agent's own model (Pi fork) or Pi's default model (timeline mode).
+  - `contextEngine`: which CLI answers in timeline mode (`pi` / `claude` / `omp`). Unset means claude, then omp, then pi.
+
+## Install
+
+```bash
+paseo daemon config set pluginsEnabled true      # once
+paseo plugin install /Users/leon/WorkBuddy/2026-10-07-15-18-26/paseo-btw-pi
+paseo plugin ls                                    # btw-pi should be "running"
+```
+
+After editing the source: `paseo plugin reload btw-pi`. Logs: `paseo plugin logs btw-pi`.
+Remove: `paseo plugin remove btw-pi`.
+
+Don't install it alongside upstream `btw`: both register `/btw`.
+
+## Develop
+
+```bash
+npm install
+npm run typecheck && npm test
+```
+
+## Limits
+
+- The Pi fork is a snapshot taken at the first question. Later progress of the main agent is not seen until you press **New**.
+- Side answers have no tools. They answer from what is already in context.
+- Answers render as plain text (no Markdown), as upstream.
+- If Pi reports `EEXIST ... .lock`, a running Pi briefly holds `~/.pi/agent/*.json.lock`; ask again.
