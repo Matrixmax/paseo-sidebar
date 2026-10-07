@@ -1,10 +1,10 @@
 /**
- * Cursor-style "select text → right-click → Add to btw".
+ * Cursor-style "select text → right-click → Add to Sidebar".
  *
  * Paseo's plugin SDK has no context-menu contribution point, but plugin client code runs in the
  * app's own window (react-native-web). So on web/desktop we listen for `contextmenu`, and when
  * the user right-clicks a text selection inside an agent view we show a small menu of our own
- * (Add to btw / Copy) instead of the default Copy/Paste menu.
+ * (Add to Sidebar / Copy) instead of the default Copy/Paste menu.
  *
  * Which agent the text belongs to is read from React: the agent chat is rendered by
  * `AgentStreamView`, whose props carry `agentId`. If Paseo ever renames that prop, the lookup just
@@ -213,7 +213,7 @@ export function installSelectionMenu(options: SelectionMenuOptions): () => void 
     event.stopPropagation();
     const text = picked.text;
     showMenu(event.clientX, event.clientY, event.target instanceof Element ? event.target : null, [
-      { label: "Add to btw", hint: "side question", onSelect: () => options.onAdd(text, target) },
+      { label: "Add to Sidebar", hint: "side question", onSelect: () => options.onAdd(text, target) },
       {
         label: "Copy",
         hint: "⌘C",

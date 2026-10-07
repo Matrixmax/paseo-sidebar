@@ -41,7 +41,7 @@ export default function contribute(client: PluginClientContext) {
     onSelect: ({ openPanel }) => openPanel(BTW_PANEL, { location: "explorer" }),
   });
 
-  // Cursor-style: select text in an agent view, right-click → "Add to btw". The selection is
+  // Cursor-style: select text in an agent view, right-click → "Add to Sidebar". The selection is
   // quoted into the btw composer and the panel opens; nothing is sent until you press Enter.
   const removeSelectionMenu = installSelectionMenu({
     onAdd(text, target) {

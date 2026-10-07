@@ -29,7 +29,7 @@
     "typescript": "^5.9.3",
     "zod": "^4.4.3"
   },
-  "description": "Paseo plugin: a right-sidebar side chat (/btw, right-click \"Add to btw\") answered from a throwaway fork of the agent session, with native Pi support. Fork of paseo-btw 0.2.0 (MIT, rekcah5).",
+  "description": "Paseo plugin: a right-sidebar side chat (/btw, right-click \"Add to Sidebar\") answered from a throwaway fork of the agent session, with native Pi support. Fork of paseo-btw 0.2.0 (MIT, rekcah5).",
   "license": "MIT",
   "keywords": [
     "paseo",

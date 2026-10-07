@@ -6,7 +6,7 @@ export const BTW_PANEL = "btw";
 interface State {
   /** Current side thread per Paseo agent. */
   threadByAgent: Readonly<Record<string, string>>;
-  /** Text picked with "Add to btw" (right-click on a selection), waiting in the composer. */
+  /** Text picked with "Add to Sidebar" (right-click on a selection), waiting in the composer. */
   quotesByAgent: Readonly<Record<string, readonly BtwQuote[]>>;
   /** Bumped whenever a quote is added, so the composer can take focus. */
   quoteRevision: number;

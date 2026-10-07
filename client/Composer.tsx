@@ -122,7 +122,7 @@ export function Composer({
 
   const canSend = (!!draft.trim() || quotes.length > 0) && !sending && !busy;
   const input = useRef<{ focus(): void } | null>(null);
-  // "Add to btw" from a right-click: put the cursor in the box, ready to type the question.
+  // "Add to Sidebar" from a right-click: put the cursor in the box, ready to type the question.
   useEffect(() => {
     if (quoteRevision) setTimeout(() => input.current?.focus(), 50);
   }, [quoteRevision]);
