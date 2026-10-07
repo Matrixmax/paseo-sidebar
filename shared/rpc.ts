@@ -35,7 +35,7 @@ export const optionsRpc = defineRpc({
 
 /** Saves the side-answer model / thinking (null = same as the agent) to ~/.paseo/btw-pi.json. */
 export const setOptionsRpc = defineRpc({
-  name: "btw.setOptions",
+  name: "btw.set-options",
   input: z.object({ model: z.string().nullable(), thinking: thinkingSchema.nullable() }),
   output: z.object({ ok: z.boolean() }),
 });
