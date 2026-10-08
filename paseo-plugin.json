@@ -1,7 +1,8 @@
 {
   "id": "paseo-sidebar",
-  "description": "Side panel for /btw side questions in a throwaway fork of the agent's session (Pi, Claude, omp), docked in the right sidebar",
+  "name": "Paseo Sidebar",
+  "description": "A side chat in the right sidebar: ask about the current agent session without interrupting it, or right-click selected text and choose Add to Sidebar. Answers from a throwaway fork of the session (Pi, Claude, omp).",
   "requirements": {
-    "paseo": ">=0.9.1"
+    "paseo": ">=0.11.0"
   }
 }

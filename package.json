@@ -12,7 +12,9 @@
     "shared/",
     "README.md",
     "README.upstream.md",
-    "LICENSE"
+    "LICENSE",
+    "OVERVIEW.md",
+    "assets/"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
