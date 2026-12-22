@@ -1,12 +1,12 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
-import { optionsSchema, thinkingSchema, threadSchema } from "./model";
+import { historySummarySchema, optionsSchema, thinkingSchema, threadSchema } from "./model";
 
 export const askRpc = defineRpc({
-  name: "btw.ask",
+  name: "sidechat.ask",
   input: z.object({
     agentId: z.string(),
-    /** Continue this side thread; omitted (or unknown) starts a new one. */
+    workspaceId: z.string(),
     threadId: z.string().optional(),
     question: z.string().min(1),
   }),
@@ -14,34 +14,55 @@ export const askRpc = defineRpc({
 });
 
 export const getThreadRpc = defineRpc({
-  name: "btw.get",
-  /** threadId, or the agent's latest thread. */
-  input: z.object({ threadId: z.string().optional(), agentId: z.string().optional() }),
+  name: "sidechat.get",
+  input: z.object({ threadId: z.string().optional(), agentId: z.string().optional(), workspaceId: z.string() }),
   output: z.object({ thread: threadSchema.nullable() }),
 });
 
+export const waitRpc = defineRpc({
+  name: "sidechat.wait",
+  input: z.object({ threadId: z.string().optional(), agentId: z.string().optional() }),
+  output: z.object({ thread: threadSchema.nullable(), settled: z.boolean() }),
+});
+
 export const stopRpc = defineRpc({
-  name: "btw.stop",
+  name: "sidechat.stop",
   input: z.object({ threadId: z.string() }),
   output: z.object({ ok: z.boolean() }),
 });
 
-/** Pi models available on the daemon host, plus the saved model / thinking choice. */
 export const optionsRpc = defineRpc({
-  name: "btw.options",
-  input: z.object({ agentId: z.string().optional(), refresh: z.boolean().optional() }),
+  name: "sidechat.options",
+  input: z.object({ agentId: z.string(), refresh: z.boolean().optional() }),
   output: optionsSchema,
 });
 
-/** Saves the side-answer model / thinking (null = same as the agent) to ~/.paseo/paseo-sidebar.json. */
 export const setOptionsRpc = defineRpc({
-  name: "btw.set-options",
-  input: z.object({ model: z.string().nullable(), thinking: thinkingSchema.nullable() }),
+  name: "sidechat.set-options",
+  input: z.object({ agentId: z.string(), model: z.string().nullable(), thinking: thinkingSchema.nullable() }),
   output: z.object({ ok: z.boolean() }),
 });
 
 export const discardRpc = defineRpc({
-  name: "btw.discard",
+  name: "sidechat.discard",
   input: z.object({ threadId: z.string() }),
+  output: z.object({ ok: z.boolean() }),
+});
+
+export const historyListRpc = defineRpc({
+  name: "sidechat.history.list",
+  input: z.object({ workspaceId: z.string().optional(), agentId: z.string().optional() }),
+  output: z.object({ threads: z.array(historySummarySchema) }),
+});
+
+export const renameThreadRpc = defineRpc({
+  name: "sidechat.thread.rename",
+  input: z.object({ threadId: z.string(), workspaceId: z.string(), title: z.string().trim().min(1).max(160) }),
+  output: z.object({ thread: threadSchema }),
+});
+
+export const deleteThreadRpc = defineRpc({
+  name: "sidechat.thread.delete",
+  input: z.object({ threadId: z.string(), workspaceId: z.string() }),
   output: z.object({ ok: z.boolean() }),
 });

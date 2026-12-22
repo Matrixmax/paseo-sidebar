@@ -1,8 +1,24 @@
 {
-  "id": "paseo-sidebar",
-  "name": "Paseo Sidebar",
-  "description": "A side chat in the right sidebar: ask about the current agent session without interrupting it, or right-click selected text and choose Add to Sidebar. Answers from a throwaway fork of the session (Pi, Claude, omp).",
+  "id": "paseo-sidechat",
+  "name": "Sidechat",
+  "description": "A private ChatGPT-style side conversation for selected text, main-agent tasks, and workspace history.",
+  "media": [
+    "assets/sidechat-panel.png",
+    "assets/sidechat-selection.png",
+    "assets/sidechat-history.png"
+  ],
+  "translations": {
+    "zh-CN": {
+      "name": "Sidechat",
+      "description": "类似 ChatGPT 的私密侧聊，支持选中文字提问、向主 Agent 发任务和管理工作区历史。",
+      "media": [
+        "assets/sidechat-panel.png",
+        "assets/sidechat-selection.png",
+        "assets/sidechat-history.png"
+      ]
+    }
+  },
   "requirements": {
-    "paseo": ">=0.11.0"
+    "paseo": ">=0.22.1"
   }
 }

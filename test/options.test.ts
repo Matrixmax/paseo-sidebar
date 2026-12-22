@@ -3,12 +3,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { readConfig, writeConfig } from "../server/config";
+import { readAgentConfig, readConfig, writeConfig } from "../server/config";
 import { piForkSpec } from "../server/engines";
-import { fromPaseoCatalog, listModels, parseListModels, prettyModel } from "../server/models";
+import { fromRemoteCatalog, listModels, prettyModel } from "../server/models";
 import { parseInline, parseMarkdown, plainText } from "../shared/markdown";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "paseo-sidebar-opt-"));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "paseo-sidechat-opt-"));
 
 // ── Markdown ────────────────────────────────────────────────────────────────
 
@@ -18,7 +18,7 @@ test("GFM table with alignment, inline styles and escaped pipes", () => {
     "",
     "| 方案 | 推荐度 | Notes |",
     "|:---|:---:|---:|",
-    "| **paseo-btw** | ⭐⭐⭐ | uses `a|b` and a \\| pipe |",
+    "| **paseo-sidechat** | ⭐⭐⭐ | uses `a|b` and a \\| pipe |",
     "| fork | ⭐ |",
   ].join("\n");
   const blocks = parseMarkdown(md);
@@ -30,7 +30,7 @@ test("GFM table with alignment, inline styles and escaped pipes", () => {
   assert.deepEqual(table.align, ["left", "center", "right"]);
   assert.deepEqual(table.header.map(plainText), ["方案", "推荐度", "Notes"]);
   assert.equal(table.rows.length, 2);
-  assert.deepEqual(table.rows[0][0], [{ text: "paseo-btw", bold: true }]);
+  assert.deepEqual(table.rows[0][0], [{ text: "paseo-sidechat", bold: true }]);
   assert.equal(plainText(table.rows[0][2]), "uses a|b and a | pipe");
   assert.ok(table.rows[0][2].some((s) => s.code && s.text === "a|b"));
   assert.deepEqual(table.rows[1].map(plainText), ["fork", "⭐", ""], "short rows are padded");
@@ -93,25 +93,6 @@ test("inline: bold, italic, code, link, strike; snake_case stays literal", () =>
 
 // ── Models & thinking ──────────────────────────────────────────────────────
 
-test("parseListModels reads pi --list-models output", () => {
-  const out = [
-    "Warning: something",
-    "provider  model                        context  max-out  thinking  images",
-    "magpie    cursor/claude-opus-5-5-fast  200K     32K      yes       yes",
-    "magpie    gpt-mini                     128K     16K      no        no",
-    "",
-  ].join("\n");
-  const models = parseListModels(out);
-  assert.deepEqual(
-    models.map((m) => [m.id, m.label, m.thinkingOptions.length]),
-    [
-      ["magpie/cursor/claude-opus-5-5-fast", "Claude Opus 5.5 Fast · Cursor", 7],
-      ["magpie/gpt-mini", "GPT Mini", 0],
-    ],
-  );
-  assert.deepEqual(parseListModels("No models available."), []);
-});
-
 test("piForkSpec passes --thinking", () => {
   const spec = piForkSpec({ pi: "pi", forkFile: "f", forkDir: "d", cwd: "/", model: "m/x", thinking: "low", prompt: "q" });
   assert.equal(spec.args[spec.args.indexOf("--thinking") + 1], "low");
@@ -119,18 +100,15 @@ test("piForkSpec passes --thinking", () => {
   assert.ok(!none.args.includes("--thinking") && !none.args.includes("--model"));
 });
 
-test("writeConfig saves model/thinking, keeps other keys, null removes", () => {
-  const file = path.join(tmp, "paseo-sidebar.json");
-  fs.writeFileSync(file, JSON.stringify({ contextEngine: "pi", extra: 1 }));
-  assert.deepEqual(writeConfig({ model: "magpie/x", thinking: "medium" }, file), {
-    model: "magpie/x",
-    thinking: "medium",
-    contextEngine: "pi",
-  });
-  writeConfig({ model: null, thinking: null }, file);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { contextEngine: "pi", extra: 1 });
-  fs.writeFileSync(file, JSON.stringify({ thinking: "bogus" }));
-  assert.equal(readConfig(file).thinking, null, "unknown levels are ignored");
+test("writeConfig saves model/thinking per agent and null removes", () => {
+  const file = path.join(tmp, "paseo-sidechat.json");
+  fs.writeFileSync(file, JSON.stringify({ extra: 1 }));
+  writeConfig("agent-1", { model: "magpie/x", thinking: "medium" }, file);
+  assert.deepEqual(readAgentConfig("agent-1", file), { model: "magpie/x", thinking: "medium" });
+  writeConfig("agent-1", { model: null, thinking: null }, file);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { extra: 1, agents: {} });
+  fs.writeFileSync(file, JSON.stringify({ agents: { "agent-1": { thinking: "bogus" } } }));
+  assert.deepEqual(readConfig(file), { agents: { "agent-1": { model: null, thinking: null } } });
 });
 
 test("prettyModel matches Paseo's naming style", () => {
@@ -153,8 +131,8 @@ const catalog = {
   ],
 };
 
-test("fromPaseoCatalog keeps labels and per-model thinking options", () => {
-  assert.deepEqual(fromPaseoCatalog(catalog), [
+test("fromRemoteCatalog keeps labels and per-model thinking options", () => {
+  assert.deepEqual(fromRemoteCatalog(catalog), [
     {
       id: "magpie/cursor/claude-opus-5-5-fast",
       label: "Claude Opus 5.5 Fast · Cursor",
@@ -167,24 +145,13 @@ test("fromPaseoCatalog keeps labels and per-model thinking options", () => {
   ]);
 });
 
-test("listModels prefers Paseo's catalog and falls back to pi", async () => {
-  const fromPaseo = await listModels({ catalog: async () => catalog, pi: null, refresh: true });
-  assert.equal(fromPaseo.source, "paseo");
-  assert.equal(fromPaseo.models[0].label, "Claude Opus 5.5 Fast · Cursor");
+test("listModels only uses the remote provider catalog", async () => {
+  const remote = await listModels({ provider: "pi", catalog: async () => catalog, refresh: true });
+  assert.equal(remote.source, "remote");
+  assert.equal(remote.models[0].label, "Claude Opus 5.5 Fast · Cursor");
 
-  const bin = path.join(tmp, "fake-pi");
-  fs.writeFileSync(bin, "#!/bin/bash\necho 'provider  model  context  max-out  thinking  images'\necho 'magpie    m-1    1K       1K       yes       no'\n");
-  fs.chmodSync(bin, 0o755);
-  const fallback = await listModels({
-    catalog: async () => {
-      throw new Error("catalog unavailable");
-    },
-    pi: bin,
-    refresh: true,
-  });
-  assert.equal(fallback.source, "pi");
-  assert.deepEqual(
-    fallback.models.map((m) => m.id),
-    ["magpie/m-1"],
-  );
+  const unavailable = await listModels({ provider: "codex", catalog: async () => { throw new Error("catalog unavailable"); }, refresh: true });
+  assert.equal(unavailable.source, null);
+  assert.deepEqual(unavailable.models, []);
+  assert.match(unavailable.error ?? "", /catalog unavailable/);
 });

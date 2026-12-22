@@ -4,10 +4,12 @@ import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/react-nativ
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
-import type { BtwOptions, PiModel, ThinkingLevel, ThinkingOption } from "../shared/model";
+import type { SidechatOptions, SidechatModel, ThinkingLevel, ThinkingOption } from "../shared/model";
 import { THINKING_LEVELS } from "../shared/model";
-import { type BtwQuote, quotePreview } from "../shared/quote";
+import { type SidechatQuote, quotePreview } from "../shared/quote";
 import { optionsRpc, setOptionsRpc } from "../shared/rpc";
+import { shouldSubmitForKey, usePaseoSendShortcut } from "./send-shortcut";
+import { lineFor, rel, useTypography } from "./typography";
 
 type Menu = "model" | "thinking" | null;
 
@@ -26,7 +28,7 @@ const SEARCH_THRESHOLD = 8;
 function useOptions(agentId: string) {
   const get = useRpc(optionsRpc);
   return useQuery({
-    queryKey: ["btw", "options", agentId],
+    queryKey: ["sidechat", "options", agentId],
     queryFn: () => get({ agentId }),
     staleTime: 60_000,
   });
@@ -36,13 +38,13 @@ function asLevel(id: string | null | undefined): ThinkingLevel | null {
   return id && (THINKING_LEVELS as readonly string[]).includes(id) ? (id as ThinkingLevel) : null;
 }
 
-function labelFor(models: readonly PiModel[], id: string | null): string {
+function labelFor(models: readonly SidechatModel[], id: string | null): string {
   if (!id) return "Model";
   return models.find((m) => m.id === id)?.label ?? id.split("/").pop() ?? id;
 }
 
 /**
- * The side-thread composer, laid out like Paseo's own: a rounded card with the input on top and a
+ * The sidechat-thread composer, laid out like Paseo's own: a rounded card with the input on top and a
  * toolbar below (model, thinking, send/stop). Model and thinking apply from the next question.
  */
 export function Composer({
@@ -65,7 +67,7 @@ export function Composer({
   compact: boolean;
   draft: string;
   onChangeDraft: (text: string) => void;
-  quotes: readonly BtwQuote[];
+  quotes: readonly SidechatQuote[];
   quoteRevision: number;
   onRemoveQuote: (id: string) => void;
   placeholder: string;
@@ -75,6 +77,8 @@ export function Composer({
   onStop: () => void;
 }) {
   const c = theme.colors;
+  const ty = useTypography();
+  const sendShortcut = usePaseoSendShortcut();
   const [menu, setMenu] = useState<Menu>(null);
   const [focused, setFocused] = useState(false);
   const options = useOptions(agentId);
@@ -84,28 +88,27 @@ export function Composer({
   const get = useRpc(optionsRpc);
   const refresh = async () => {
     const next = await get({ agentId, refresh: true });
-    queryClient.setQueryData(["btw", "options", agentId], next);
+    queryClient.setQueryData(["sidechat", "options", agentId], next);
   };
 
   const models = data?.models ?? [];
   const effectiveModelId = data?.model ?? data?.agentModel ?? null;
   const effectiveModel = models.find((m) => m.id === effectiveModelId) ?? null;
-  const thinkingOptions: ThinkingOption[] = effectiveModel
-    ? effectiveModel.thinkingOptions
-    : THINKING_LEVELS.map((id) => ({ id, label: id[0].toUpperCase() + id.slice(1) }));
+  const thinkingOptions: ThinkingOption[] = effectiveModel ? effectiveModel.thinkingOptions : [];
   const effectiveThinking = data?.thinking ?? asLevel(data?.agentThinking) ?? asLevel(effectiveModel?.defaultThinking);
   const thinkingLabel =
     thinkingOptions.find((t) => t.id === effectiveThinking)?.label ?? (effectiveThinking ? effectiveThinking : "Thinking");
+  const sendHint = sendShortcut === "mod-enter" ? "⌘+Enter: send" : "Enter: send";
 
   const update = useMutation({
-    mutationFn: (patch: { model: string | null; thinking: ThinkingLevel | null }) => save(patch),
+    mutationFn: (patch: { model: string | null; thinking: ThinkingLevel | null }) => save({ agentId, ...patch }),
     onMutate: (patch) => {
       // Optimistic, like the native picker.
-      queryClient.setQueryData<BtwOptions>(["btw", "options", agentId], (prev) =>
+      queryClient.setQueryData<SidechatOptions>(["sidechat", "options", agentId], (prev) =>
         prev ? { ...prev, model: patch.model, thinking: patch.thinking } : prev,
       );
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["btw", "options"] }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["sidechat", "options"] }),
   });
 
   const pickModel = (id: string | null) => {
@@ -122,7 +125,7 @@ export function Composer({
 
   const canSend = (!!draft.trim() || quotes.length > 0) && !sending && !busy;
   const input = useRef<{ focus(): void } | null>(null);
-  // "Add to Sidebar" from a right-click: put the cursor in the box, ready to type the question.
+  // "在侧边聊天中提问" from the selection bar: put the cursor in the box, ready to type the question.
   useEffect(() => {
     if (quoteRevision) setTimeout(() => input.current?.focus(), 50);
   }, [quoteRevision]);
@@ -130,7 +133,7 @@ export function Composer({
   const pill = (key: Exclude<Menu, null>, icon: string, label: string) => (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={key === "model" ? "Side-answer model" : "Thinking level"}
+      accessibilityLabel={key === "model" ? "Sidechat-answer model" : "Thinking level"}
       onPress={() => setMenu(menu === key ? null : key)}
       style={(state) => ({
         flexDirection: "row",
@@ -145,7 +148,7 @@ export function Composer({
       })}
     >
       <Icon name={icon} size={14} color={c.foregroundMuted} />
-      <Text numberOfLines={1} style={{ color: c.foreground, fontSize: 13, flexShrink: 1 }}>
+      <Text numberOfLines={1} style={{ color: c.foreground, fontSize: rel(ty.ui, -1), flexShrink: 1 }}>
         {label}
       </Text>
       <Icon name="ChevronDown" size={13} color={c.foregroundMuted} />
@@ -235,10 +238,10 @@ export function Composer({
                 }}
               >
                 <Icon name="Quote" size={12} color={c.foregroundMuted} />
-                <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: c.foregroundMuted, fontSize: 12 }}>
+                <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: c.foregroundMuted, fontSize: rel(ty.ui, -2) }}>
                   {quotePreview(quote.text, 120)}
                 </Text>
-                <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>{lineCount(quote.text)}</Text>
+                <Text style={{ color: c.foregroundMuted, fontSize: rel(ty.ui, -3) }}>{lineCount(quote.text)}</Text>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Remove quote"
@@ -259,18 +262,18 @@ export function Composer({
           ref={input as never}
           value={draft}
           onChangeText={onChangeDraft}
-          placeholder={quotes.length ? "Ask about the selection… (Enter: explain it)" : placeholder}
+          placeholder={quotes.length ? `Ask about the selection… (${sendHint})` : `${placeholder} (${sendHint})`}
           placeholderTextColor={c.foregroundMuted}
           multiline
           autoFocus
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           onKeyPress={(e) => {
-            // Enter sends, Shift+Enter adds a line (web / desktop).
             const native = e.nativeEvent as { key?: string; shiftKey?: boolean; isComposing?: boolean };
-            if (Platform.OS === "web" && native.key === "Enter" && !native.shiftKey && !native.isComposing) {
+            const keyEvent = e.nativeEvent as typeof native & { metaKey?: boolean; ctrlKey?: boolean };
+            if (Platform.OS === "web" && shouldSubmitForKey(keyEvent, sendShortcut) && canSend) {
               (e as unknown as { preventDefault?: () => void }).preventDefault?.();
-              if (canSend) onSubmit();
+              onSubmit();
             }
           }}
           style={[
@@ -280,8 +283,8 @@ export function Composer({
               paddingHorizontal: 6,
               paddingVertical: 0,
               color: c.foreground,
-              fontSize: 14,
-              lineHeight: 20,
+              fontSize: ty.ui,
+              lineHeight: lineFor(ty.ui),
               textAlignVertical: "top",
             },
             Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : null,
@@ -329,7 +332,7 @@ export function Composer({
           )}
         </View>
       </View>
-      {update.error ? <Text style={{ color: c.statusDanger, fontSize: 11, marginTop: 4 }}>{update.error.message}</Text> : null}
+      {update.error ? <Text style={{ color: c.statusDanger, fontSize: rel(ty.ui, -3), marginTop: 4 }}>{update.error.message}</Text> : null}
     </View>
   );
 }
@@ -348,6 +351,7 @@ function MenuItem({
   onPress: () => void;
 }) {
   const c = theme.colors;
+  const ty = useTypography();
   return (
     <Pressable
       accessibilityRole="button"
@@ -364,11 +368,11 @@ function MenuItem({
       })}
     >
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text numberOfLines={1} style={{ color: c.foreground, fontSize: 13 }}>
+        <Text numberOfLines={1} style={{ color: c.foreground, fontSize: rel(ty.ui, -1) }}>
           {title}
         </Text>
         {subtitle ? (
-          <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 11 }}>
+          <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: rel(ty.ui, -3) }}>
             {subtitle}
           </Text>
         ) : null}
@@ -379,8 +383,9 @@ function MenuItem({
 }
 
 function SectionLabel({ theme, children }: { theme: PluginTheme; children: string }) {
+  const ty = useTypography();
   return (
-    <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11, paddingHorizontal: 12, paddingTop: 6, paddingBottom: 2 }}>
+    <Text style={{ color: theme.colors.foregroundMuted, fontSize: rel(ty.ui, -3), paddingHorizontal: 12, paddingTop: 6, paddingBottom: 2 }}>
       {children}
     </Text>
   );
@@ -395,13 +400,14 @@ function ModelMenu({
   onRefresh,
 }: {
   theme: PluginTheme;
-  data: BtwOptions | null;
+  data: SidechatOptions | null;
   loading: boolean;
   selected: string | null;
   onPick: (id: string | null) => void;
   onRefresh: () => void;
 }) {
   const c = theme.colors;
+  const ty = useTypography();
   const [search, setSearch] = useState("");
   const models = data?.models ?? [];
   const filtered = useMemo(() => {
@@ -434,7 +440,7 @@ function ModelMenu({
             placeholderTextColor={c.foregroundMuted}
             autoFocus
             style={[
-              { flex: 1, paddingVertical: 6, color: c.foreground, fontSize: 13 },
+              { flex: 1, paddingVertical: 6, color: c.foreground, fontSize: rel(ty.ui, -1) },
               Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : null,
             ]}
           />
@@ -445,23 +451,23 @@ function ModelMenu({
           <MenuItem
             theme={theme}
             title="Same as agent"
-            subtitle={agentLabel ?? "Pi's default model"}
+            subtitle={agentLabel ?? (data?.provider ? `${data.provider} default model` : "Main agent model")}
             selected={selected === null}
             onPress={() => onPick(null)}
           />
         ) : null}
-        {filtered.length ? <SectionLabel theme={theme}>Pi</SectionLabel> : null}
+        {filtered.length ? <SectionLabel theme={theme}>{data?.provider ? `${data.provider} models` : "Remote models"}</SectionLabel> : null}
         {filtered.map((m) => (
           <MenuItem key={m.id} theme={theme} title={m.label} subtitle={m.label === m.id ? null : m.id} selected={selected === m.id} onPress={() => onPick(m.id)} />
         ))}
         {loading ? <SectionLabel theme={theme}>Loading models…</SectionLabel> : null}
         {!loading && !filtered.length && search ? <SectionLabel theme={theme}>No matching models</SectionLabel> : null}
         {data?.modelsError ? (
-          <Text style={{ color: c.statusWarning, fontSize: 11, paddingHorizontal: 12, paddingVertical: 4 }}>{data.modelsError}</Text>
+          <Text style={{ color: c.statusWarning, fontSize: rel(ty.ui, -3), paddingHorizontal: 12, paddingVertical: 4 }}>{data.modelsError}</Text>
         ) : null}
       </ScrollView>
       <Pressable accessibilityRole="button" onPress={onRefresh} style={{ paddingHorizontal: 12, paddingVertical: 6 }}>
-        <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>Refresh models</Text>
+        <Text style={{ color: c.foregroundMuted, fontSize: rel(ty.ui, -3) }}>Refresh models</Text>
       </Pressable>
     </View>
   );

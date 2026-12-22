@@ -1,22 +1,24 @@
 import { useSyncExternalStore } from "react";
-import type { BtwQuote } from "../shared/quote";
+import type { SidechatQuote } from "../shared/quote";
 
-export const BTW_PANEL = "btw";
+export const SIDECHAT_PANEL = "sidechat";
+export const SIDECHAT_SCREEN = "sidechat-history";
 
 interface State {
-  /** Current side thread per Paseo agent. */
+  /** Current sidechat thread per Paseo agent. */
   threadByAgent: Readonly<Record<string, string>>;
-  /** Text picked with "Add to Sidebar" (right-click on a selection), waiting in the composer. */
-  quotesByAgent: Readonly<Record<string, readonly BtwQuote[]>>;
+  /** Text picked with "在侧边聊天中提问" (selecting text), waiting in the composer. */
+  quotesByAgent: Readonly<Record<string, readonly SidechatQuote[]>>;
   /** Bumped whenever a quote is added, so the composer can take focus. */
   quoteRevision: number;
   /** Bumped when a question is sent outside the view, so an open panel refetches at once. */
   revision: number;
+  lastWorkspaceId: string | null;
 }
 
-export const NO_QUOTES: readonly BtwQuote[] = [];
+export const NO_QUOTES: readonly SidechatQuote[] = [];
 
-let state: State = { threadByAgent: {}, quotesByAgent: {}, quoteRevision: 0, revision: 0 };
+let state: State = { threadByAgent: {}, quotesByAgent: {}, quoteRevision: 0, revision: 0, lastWorkspaceId: null };
 const listeners = new Set<() => void>();
 let nextQuoteId = 1;
 
@@ -30,11 +32,15 @@ function set(next: State): void {
   for (const listener of listeners) listener();
 }
 
-export function useBtwState<T>(select: (state: State) => T): T {
+export function useSidechatState<T>(select: (state: State) => T): T {
   return useSyncExternalStore(subscribe, () => select(state));
 }
 
-export const btw = {
+export const sidechat = {
+  workspace: (): string | null => state.lastWorkspaceId,
+  setWorkspace(workspaceId: string | null): void {
+    if (workspaceId && workspaceId !== state.lastWorkspaceId) set({ ...state, lastWorkspaceId: workspaceId });
+  },
   thread: (agentId: string): string | undefined => state.threadByAgent[agentId],
   setThread(agentId: string, threadId: string | null): void {
     const next = { ...state.threadByAgent };
@@ -42,7 +48,7 @@ export const btw = {
     else delete next[agentId];
     set({ ...state, threadByAgent: next, revision: state.revision + 1 });
   },
-  quotes: (agentId: string): readonly BtwQuote[] => state.quotesByAgent[agentId] ?? NO_QUOTES,
+  quotes: (agentId: string): readonly SidechatQuote[] => state.quotesByAgent[agentId] ?? NO_QUOTES,
   addQuote(agentId: string, text: string): void {
     const clean = text.replace(/\u00a0/g, " ").replace(/\r\n?/g, "\n").trim();
     if (!clean) return;

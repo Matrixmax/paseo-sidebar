@@ -1,16 +1,17 @@
 import { useRpc } from "@getpaseo/plugin/client";
 import { useQuery } from "@tanstack/react-query";
 import { getThreadRpc } from "../shared/rpc";
-import { useBtwState } from "./store";
+import { useSidechatState } from "./store";
 
-/** The agent's side thread; streams (polls every 250 ms) while an answer is being written. */
-export function useThread(agentId: string, enabled = true) {
+/** The agent's sidechat thread; streams (polls every 250 ms) while an answer is being written. */
+export function useThread(agentId: string, workspaceId: string, selectedThreadId?: string, enabled = true) {
   const get = useRpc(getThreadRpc);
-  const threadId = useBtwState((s) => s.threadByAgent[agentId]);
-  const revision = useBtwState((s) => s.revision);
+  const storedThreadId = useSidechatState((s) => s.threadByAgent[agentId]);
+  const threadId = selectedThreadId ?? storedThreadId;
+  const revision = useSidechatState((s) => s.revision);
   return useQuery({
-    queryKey: ["btw", "thread", agentId, threadId ?? null, revision],
-    queryFn: () => get(threadId ? { threadId } : { agentId }),
+    queryKey: ["sidechat", "thread", agentId, workspaceId ?? null, threadId ?? null, revision],
+    queryFn: () => get(threadId ? { threadId, workspaceId } : { agentId, workspaceId }),
     enabled,
     refetchInterval: (query) => (query.state.data?.thread?.busy ? 250 : 3000),
   });

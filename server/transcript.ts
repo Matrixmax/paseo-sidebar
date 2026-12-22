@@ -5,7 +5,7 @@ interface TimelineEntryLike {
 }
 
 /** Renders Paseo timeline entries as a plain conversation, newest kept when it's too long. */
-export function transcriptFromTimeline(entries: readonly TimelineEntryLike[]): string {
+export function transcriptFromTimeline(entries: readonly TimelineEntryLike[], max = MAX_TRANSCRIPT_CHARS): string {
   const lines: string[] = [];
   for (const entry of entries) {
     const item = entry.item as { type: string; text?: unknown; name?: unknown };
@@ -14,5 +14,5 @@ export function transcriptFromTimeline(entries: readonly TimelineEntryLike[]): s
     else if (item.type === "tool_call" && typeof item.name === "string") lines.push(`[tool call: ${item.name}]`);
   }
   const text = lines.join("\n\n");
-  return text.length > MAX_TRANSCRIPT_CHARS ? `…${text.slice(text.length - MAX_TRANSCRIPT_CHARS)}` : text;
+  return text.length > max ? `…${text.slice(text.length - max)}` : text;
 }

@@ -1,53 +1,92 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
-import { BtwDockPanel } from "./client/Dock";
-import { installSelectionMenu } from "./client/selection";
-import { BTW_PANEL, btw } from "./client/store";
-import { askRpc } from "./shared/rpc";
+import { Platform } from "react-native";
+import { SidechatDockPanel } from "./client/Dock";
+import { SidechatComposerPill } from "./client/SidechatComposerPill";
+import { SidechatScreen, SidechatHeaderItem } from "./client/SidechatScreen";
+import { installSelectionBar } from "./client/selection";
+import { configureNotifier, watchForCompletion } from "./client/notify";
+import { SIDECHAT_PANEL, SIDECHAT_SCREEN, sidechat } from "./client/store";
+import { configureTypography } from "./client/typography";
+import { askRpc, waitRpc } from "./shared/rpc";
+import { z } from "zod";
 
 export default function contribute(client: PluginClientContext) {
-  // The side thread: an agent panel, opened in the right sidebar (a tab on phones).
-  client.addWorkspacePanel({
-    id: BTW_PANEL,
-    title: "btw",
-    icon: "MessageCircle",
-    context: "agent",
-    locations: ["explorer", "workspace"],
-    Component: BtwDockPanel,
+  // Sidechat type follows the app's Appearance settings (interface / content / code size).
+  configureTypography({
+    native: Platform.OS === "ios" || Platform.OS === "android",
+    mono: Platform.select({
+      ios: "Menlo",
+      android: "monospace",
+      default: "ui-monospace, SFMono-Regular, Menlo, monospace",
+    }),
   });
 
-  // `/btw <question>` in the composer: never sent to the agent. Asks in the side thread and opens
-  // the btw panel; `/btw` alone just opens it.
+  // The Sidechat thread runs in an agent panel and opens as a tab on compact layouts.
+  client.addAgentPanel({
+    id: SIDECHAT_PANEL,
+    title: "Sidechat",
+    icon: "MessageCircle",
+    locations: ["explorer", "workspace"],
+    params: z.object({ threadId: z.string().optional() }),
+    Component: SidechatDockPanel,
+  });
+
+  client.addScreen({ id: SIDECHAT_SCREEN, title: "Sidechat history", Component: SidechatScreen });
+  client.addSidebarHeaderItem({ id: "sidechat-history", title: "Sidechat history", Component: SidechatHeaderItem });
+  const removeComposerPill = client.addComposerPillItem({ id: "sidechat-history", title: "所有侧边聊天", Component: SidechatComposerPill });
+
+  // `/sidechat <question>` in the composer: never sent to the agent. Asks in the sidechat thread and opens
+  // the Sidechat panel; `/sidechat` alone just opens it.
   client.addSlashCommand({
-    name: "btw",
-    description: "Ask a side question in a throwaway fork of this session",
+    name: "sidechat",
+    description: "Ask a private sidechat question using the remote agent session",
     argumentHint: "<question>",
     context: "agent",
-    async onSubmit({ args, agent, rpc, openPanel }) {
+    async onSubmit({ args, agent, rpc }) {
       const question = args.trim();
       if (question) {
-        const { threadId } = await rpc(askRpc, { agentId: agent.id, threadId: btw.thread(agent.id), question });
-        btw.setThread(agent.id, threadId);
+        sidechat.setWorkspace(agent.workspace.id);
+        const { threadId } = await rpc(askRpc, {
+          agentId: agent.id,
+          workspaceId: agent.workspace.id,
+          threadId: sidechat.thread(agent.id),
+          question,
+        });
+        sidechat.setThread(agent.id, threadId);
+        watchForCompletion(agent.id, threadId);
       }
-      openPanel(BTW_PANEL, { location: "explorer" });
+      client.workspaceLayout(agent.workspace.id).open(
+        { panelId: SIDECHAT_PANEL, params: { agentId: agent.id } },
+        { placement: { type: "explorer" }, intent: "reveal" },
+      );
     },
   });
 
   client.addCommandCenterItem({
-    id: "open-btw",
-    title: "Side question (btw)",
+    id: "open-sidechat",
+    title: "Sidechat",
     icon: "MessageCircle",
-    keywords: ["btw", "side question", "fork", "aside"],
+    keywords: ["sidechat", "sidechat question", "private conversation", "fork"],
     context: "agent",
-    onSelect: ({ openPanel }) => openPanel(BTW_PANEL, { location: "explorer" }),
+    onSelect: ({ workspace, agent, openScreen }) => {
+      sidechat.setWorkspace(workspace.id);
+      openScreen({ screenId: SIDECHAT_SCREEN, params: { workspaceId: workspace.id, agentId: agent.id } });
+    },
   });
 
-  // Cursor-style: select text in an agent view, right-click → "Add to Sidebar". The selection is
-  // quoted into the btw composer and the panel opens; nothing is sent until you press Enter.
-  const removeSelectionMenu = installSelectionMenu({
+  // Select text in an agent view to show "在侧边聊天中提问". The selection is
+  // quoted into the Sidechat composer and the panel opens; nothing is sent until you press Enter.
+  const removeSelectionBar = installSelectionBar({
     onAdd(text, target) {
-      btw.addQuote(target.agentId, text);
+      sidechat.addQuote(target.agentId, text);
       void openFor(target.agentId, target.workspaceId);
     },
+  });
+
+  // System notification when a sidechat answer finishes while the panel is not on screen.
+  const removeNotifier = configureNotifier({
+    wait: (agentId, threadId) => client.rpc(waitRpc, threadId ? { threadId } : { agentId }),
+    open: (agentId) => void openFor(agentId, null),
   });
 
   async function openFor(agentId: string, workspaceId: string | null) {
@@ -61,10 +100,18 @@ export default function contribute(client: PluginClientContext) {
         ws = null;
       }
     }
-    if (ws) client.openPanel(BTW_PANEL, { workspaceId: ws, agentId, location: "explorer" });
+    if (ws) {
+      client.workspaceLayout(ws).open(
+        { panelId: SIDECHAT_PANEL, params: { agentId } },
+        { placement: { type: "explorer" }, intent: "reveal" },
+      );
+    }
+    if (ws) sidechat.setWorkspace(ws);
   }
 
   return () => {
-    removeSelectionMenu();
+    removeComposerPill();
+    removeSelectionBar();
+    removeNotifier();
   };
 }

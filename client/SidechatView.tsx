@@ -3,29 +3,27 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { ScrollView } from "@getpaseo/plugin/client/react-native";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
-import type { BtwEngine, BtwTurn } from "../shared/model";
-import { askRpc, discardRpc, stopRpc } from "../shared/rpc";
+import { Pressable, Text, View } from "react-native";
+import type { SidechatEngine, SidechatTurn } from "../shared/model";
+import { askRpc, stopRpc } from "../shared/rpc";
 import { Markdown } from "./Markdown";
+import { panelMounted, watchForCompletion } from "./notify";
 import { Composer } from "./Composer";
 import { useThread } from "./queries";
-import { btw, NO_QUOTES, useBtwState } from "./store";
+import { sidechat, NO_QUOTES, useSidechatState } from "./store";
+import { lineFor, rel, useTypography } from "./typography";
 import { composeQuestion, splitQuestion } from "../shared/quote";
 
-const ENGINE_LABEL: Record<BtwEngine, string> = {
+const ENGINE_LABEL: Record<SidechatEngine, string> = {
   "claude-fork": "Claude fork",
   "omp-fork": "omp fork",
   "pi-fork": "Pi fork",
-  context: "Timeline context",
+  "codex-agent": "Codex sibling",
+  unsupported: "Unsupported provider",
 };
 
-const MONO = Platform.select({
-  ios: "Menlo",
-  android: "monospace",
-  default: "ui-monospace, SFMono-Regular, Menlo, monospace",
-});
-
 function useStyles(theme: PluginTheme, compact: boolean) {
+  const t = useTypography();
   return useMemo(() => {
     const c = theme.colors;
     return {
@@ -39,7 +37,7 @@ function useStyles(theme: PluginTheme, compact: boolean) {
         borderBottomWidth: 1,
         borderBottomColor: c.border,
       },
-      badge: { flex: 1, color: c.foregroundMuted, fontSize: 11 },
+      badge: { flex: 1, color: c.foregroundMuted, fontSize: rel(t.ui, -3) },
       action: {
         paddingHorizontal: 9,
         paddingVertical: 4,
@@ -47,10 +45,10 @@ function useStyles(theme: PluginTheme, compact: boolean) {
         borderWidth: 1,
         borderColor: c.border,
       },
-      actionText: { color: c.foreground, fontSize: 12 },
+      actionText: { color: c.foreground, fontSize: rel(t.ui, -2) },
       scroll: { flex: 1, minHeight: 0 },
       scrollContent: { padding: compact ? 12 : 16, gap: 14 },
-      empty: { color: c.foregroundMuted, fontSize: 13, lineHeight: 19 },
+      empty: { color: c.foregroundMuted, fontSize: t.ui, lineHeight: lineFor(t.ui) },
       turn: { gap: 6 },
       question: {
         alignSelf: "flex-end" as const,
@@ -60,14 +58,14 @@ function useStyles(theme: PluginTheme, compact: boolean) {
         paddingHorizontal: 10,
         paddingVertical: 7,
       },
-      questionText: { color: c.foreground, fontSize: 13, lineHeight: 18 },
-      answer: { color: c.foreground, fontSize: 13, lineHeight: 19 },
-      thinkingToggle: { color: c.foregroundMuted, fontSize: 11 },
-      thinking: { color: c.foregroundMuted, fontSize: 11, lineHeight: 15, fontFamily: MONO },
-      meta: { color: c.foregroundMuted, fontSize: 11 },
-      error: { color: c.statusDanger, fontSize: 12, fontFamily: MONO },
+      questionText: { color: c.foreground, fontSize: t.content, lineHeight: lineFor(t.content) },
+      answer: { color: c.foreground, fontSize: t.content, lineHeight: lineFor(t.content) },
+      thinkingToggle: { color: c.foregroundMuted, fontSize: rel(t.ui, -3) },
+      thinking: { color: c.foregroundMuted, fontSize: rel(t.code, -1), lineHeight: lineFor(rel(t.code, -1), 1.4), fontFamily: t.mono },
+      meta: { color: c.foregroundMuted, fontSize: rel(t.ui, -3) },
+      error: { color: c.statusDanger, fontSize: t.code, fontFamily: t.mono },
     };
-  }, [theme, compact]);
+  }, [theme, compact, t]);
 }
 
 type Styles = ReturnType<typeof useStyles>;
@@ -96,7 +94,7 @@ function Question({ text, styles, theme }: { text: string; styles: Styles; theme
   );
 }
 
-function Turn({ turn, styles, theme }: { turn: BtwTurn; styles: Styles; theme: PluginTheme }) {
+function Turn({ turn, styles, theme }: { turn: SidechatTurn; styles: Styles; theme: PluginTheme }) {
   const [showThinking, setShowThinking] = useState(false);
   const streaming = turn.status === "streaming";
   const seconds = ((turn.endedAt ?? Date.now()) - turn.startedAt) / 1000;
@@ -116,6 +114,9 @@ function Turn({ turn, styles, theme }: { turn: BtwTurn; styles: Styles; theme: P
         </Pressable>
       ) : null}
       {turn.answer || streaming ? <Markdown source={turn.answer} theme={theme} cursor={streaming} /> : null}
+      {turn.mainSend?.status === "sent" ? <Text style={styles.meta}>Sent a task to the main agent</Text> : null}
+      {turn.mainSend?.status === "sending" ? <Text style={styles.meta}>Sending a task to the main agent…</Text> : null}
+      {turn.mainSend?.status === "error" ? <Text style={styles.error}>{turn.mainSend.error ?? "Could not send the task to the main agent."}</Text> : null}
       {turn.status === "error" ? <Text style={styles.error}>{turn.error ?? "Failed"}</Text> : null}
       {turn.status !== "streaming" ? (
         <Text style={styles.meta}>
@@ -133,41 +134,58 @@ function Turn({ turn, styles, theme }: { turn: BtwTurn; styles: Styles; theme: P
 }
 
 /**
- * The side thread in the btw panel. The thread lives on the daemon, so closing the panel or
+ * The sidechat thread in the Sidechat panel. The thread lives on the daemon, so closing the panel or
  * reconnecting never loses an answer.
  */
-export function BtwView({
+export function SidechatView({
   agentId,
+  workspaceId,
+  initialThreadId,
   theme,
   compact,
 }: {
   agentId: string;
+  workspaceId: string;
+  initialThreadId?: string;
   theme: PluginTheme;
   compact: boolean;
 }) {
   const styles = useStyles(theme, compact);
-  const query = useThread(agentId);
+  const [selectedThreadId, setSelectedThreadId] = useState(initialThreadId ?? sidechat.thread(agentId));
+  const [newThread, setNewThread] = useState(false);
+  useEffect(() => {
+    setSelectedThreadId(initialThreadId ?? sidechat.thread(agentId));
+    setNewThread(false);
+  }, [initialThreadId, agentId]);
+  const query = useThread(agentId, workspaceId, selectedThreadId, !newThread);
   const thread = query.data?.thread ?? null;
-  const knownThread = useBtwState((s) => s.threadByAgent[agentId]);
   const ask = useRpc(askRpc);
   const stop = useRpc(stopRpc);
-  const discard = useRpc(discardRpc);
   const [draft, setDraft] = useState("");
-  const quotes = useBtwState((s) => s.quotesByAgent[agentId] ?? NO_QUOTES);
-  const quoteRevision = useBtwState((s) => s.quoteRevision);
+  const quotes = useSidechatState((s) => s.quotesByAgent[agentId] ?? NO_QUOTES);
+  const quoteRevision = useSidechatState((s) => s.quoteRevision);
   const scroll = useRef<{ scrollToEnd(options?: { animated?: boolean }): void } | null>(null);
 
   // Adopt the agent's latest thread (e.g. after an app reload) so follow-ups continue it.
   useEffect(() => {
-    if (thread && !knownThread) btw.setThread(agentId, thread.id);
-  }, [thread, knownThread, agentId]);
+    if (thread && !selectedThreadId) {
+      setSelectedThreadId(thread.id);
+      sidechat.setThread(agentId, thread.id);
+    }
+  }, [thread, selectedThreadId, agentId]);
+
+  // Tells the notifier this panel is on screen, so it does not notify about answers you can see.
+  useEffect(() => panelMounted(agentId), [agentId]);
 
   const send = useMutation({
-    mutationFn: (question: string) => ask({ agentId, threadId: thread?.id, question }),
+    mutationFn: (question: string) => ask({ agentId, workspaceId, threadId: selectedThreadId ?? thread?.id, question }),
     onSuccess: ({ threadId }) => {
       setDraft("");
-      btw.clearQuotes(agentId);
-      btw.setThread(agentId, threadId);
+      sidechat.clearQuotes(agentId);
+      sidechat.setThread(agentId, threadId);
+      setSelectedThreadId(threadId);
+      setNewThread(false);
+      watchForCompletion(agentId, threadId);
     },
   });
 
@@ -177,18 +195,21 @@ export function BtwView({
   };
 
   const startOver = async () => {
-    if (thread) await discard({ threadId: thread.id });
-    btw.setThread(agentId, null);
+    setSelectedThreadId(undefined);
+    setNewThread(true);
+    sidechat.setThread(agentId, null);
   };
 
   return (
     <View style={styles.root}>
       <View style={styles.bar}>
         <Text style={styles.badge} numberOfLines={1}>
-          {thread ? `${ENGINE_LABEL[thread.engine]} · throwaway` : "Side question · throwaway fork"}
+          {thread
+            ? `${ENGINE_LABEL[thread.engine]} · ${thread.engine === "codex-agent" ? "remote sibling" : "remote fork"}`
+            : "Sidechat · remote session"}
         </Text>
         {thread ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Start a new side thread" onPress={startOver} style={styles.action}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Start a new sidechat thread" onPress={startOver} style={styles.action}>
             <Text style={styles.actionText}>New</Text>
           </Pressable>
         ) : null}
@@ -203,8 +224,8 @@ export function BtwView({
       >
         {!thread || thread.turns.length === 0 ? (
           <Text style={styles.empty}>
-            Ask a side question about this conversation. It runs in a throwaway fork of the agent's
-            session: the agent never sees it and nothing is added to its history.
+            Ask a sidechat question about this conversation. It runs in a private remote session on
+            the Paseo host. The main agent does not see normal sidechat questions.
           </Text>
         ) : (
           thread.turns.map((turn) => <Turn key={turn.id} turn={turn} styles={styles} theme={theme} />)
@@ -221,8 +242,8 @@ export function BtwView({
         onChangeDraft={setDraft}
         quotes={quotes}
         quoteRevision={quoteRevision}
-        onRemoveQuote={(id) => btw.removeQuote(agentId, id)}
-        placeholder={thread?.turns.length ? "Follow up…" : "Ask a side question…"}
+        onRemoveQuote={(id) => sidechat.removeQuote(agentId, id)}
+        placeholder={thread?.turns.length ? "Follow up…" : "Ask a sidechat question…"}
         busy={!!thread?.busy}
         sending={send.isPending}
         onSubmit={submit}

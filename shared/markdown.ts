@@ -1,5 +1,5 @@
 /**
- * A small Markdown parser for side answers: headings, paragraphs, fenced code, lists, quotes,
+ * A small Markdown parser for sidechat answers: headings, paragraphs, fenced code, lists, quotes,
  * rules and GFM pipe tables, with bold / italic / inline code / links / strikethrough inline.
  * It tolerates half-streamed input (an unclosed fence is still a code block).
  */

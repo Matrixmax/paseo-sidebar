@@ -3,35 +3,17 @@ import os from "node:os";
 import path from "node:path";
 import { THINKING_LEVELS, type ThinkingLevel } from "../shared/model";
 
-/**
- * User config, read on every question so edits apply without a reload. The btw panel's settings
- * write it too.
- *
- *   ~/.paseo/paseo-sidebar.json   (falls back to the old ~/.paseo/btw-pi.json if only that exists)
- *   {
- *     "model": "magpie/cursor/claude-opus-5-5-fast",  // Pi model for side answers; unset = same as the agent
- *     "thinking": "low",                               // off|minimal|low|medium|high|xhigh|max; unset = same as the agent
- *     "contextEngine": "pi"                            // CLI for timeline-context answers: "pi" | "claude" | "omp"
- *   }
- *
- * Desktop-managed daemons don't read shell rc files, so a file is more reliable than env vars.
- */
-export interface BtwConfig {
+export interface SidechatAgentConfig {
   model: string | null;
   thinking: ThinkingLevel | null;
-  contextEngine: "pi" | "claude" | "omp" | null;
+}
+
+export interface SidechatConfig {
+  agents: Record<string, SidechatAgentConfig>;
 }
 
 const PASEO_HOME = process.env.PASEO_HOME ?? path.join(os.homedir(), ".paseo");
-export const CONFIG_PATH = path.join(PASEO_HOME, "paseo-sidebar.json");
-/** Name used before the project was renamed to paseo-sidebar. */
-export const LEGACY_CONFIG_PATH = path.join(PASEO_HOME, "btw-pi.json");
-
-/** Where settings are read from: the new file, or the legacy one if only that exists. */
-function sourceFor(file: string): string {
-  if (file === CONFIG_PATH && !fs.existsSync(CONFIG_PATH) && fs.existsSync(LEGACY_CONFIG_PATH)) return LEGACY_CONFIG_PATH;
-  return file;
-}
+export const CONFIG_PATH = path.join(PASEO_HOME, "paseo-sidechat.json");
 
 export function asThinking(value: unknown): ThinkingLevel | null {
   return typeof value === "string" && (THINKING_LEVELS as readonly string[]).includes(value)
@@ -48,25 +30,47 @@ function readRaw(file: string): Record<string, unknown> {
   }
 }
 
-export function readConfig(file = CONFIG_PATH): BtwConfig {
-  const value = readRaw(sourceFor(file));
-  const model = typeof value.model === "string" && value.model.trim() ? value.model.trim() : null;
-  const engine = value.contextEngine;
-  const contextEngine = engine === "pi" || engine === "claude" || engine === "omp" ? engine : null;
-  return { model, thinking: asThinking(value.thinking), contextEngine };
+function parseAgent(value: unknown): SidechatAgentConfig {
+  const raw = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  const model = typeof raw.model === "string" && raw.model.trim() ? raw.model.trim() : null;
+  return { model, thinking: asThinking(raw.thinking) };
 }
 
-/** Updates model / thinking, keeping any other keys in the file. null removes the override. */
-export function writeConfig(patch: { model: string | null; thinking: ThinkingLevel | null }, file = CONFIG_PATH): BtwConfig {
-  // Carries legacy settings over; from then on only the new file is used.
-  const value = readRaw(sourceFor(file));
-  if (patch.model) value.model = patch.model;
-  else delete value.model;
-  if (patch.thinking) value.thinking = patch.thinking;
-  else delete value.thinking;
+export function readConfig(file = CONFIG_PATH): SidechatConfig {
+  const raw = readRaw(file);
+  const agents: Record<string, SidechatAgentConfig> = {};
+  if (raw.agents && typeof raw.agents === "object" && !Array.isArray(raw.agents)) {
+    for (const [agentId, value] of Object.entries(raw.agents)) agents[agentId] = parseAgent(value);
+  }
+  return { agents };
+}
+
+export function readAgentConfig(agentId: string, file = CONFIG_PATH): SidechatAgentConfig {
+  return readConfig(file).agents[agentId] ?? { model: null, thinking: null };
+}
+
+export function writeConfig(
+  agentId: string,
+  patch: { model: string | null; thinking: ThinkingLevel | null },
+  file = CONFIG_PATH,
+): SidechatConfig {
+  const raw = readRaw(file);
+  const agents = raw.agents && typeof raw.agents === "object" && !Array.isArray(raw.agents)
+    ? { ...(raw.agents as Record<string, unknown>) }
+    : {};
+  const existing = agents[agentId] && typeof agents[agentId] === "object" && !Array.isArray(agents[agentId])
+    ? { ...(agents[agentId] as Record<string, unknown>) }
+    : {};
+  if (patch.model) existing.model = patch.model;
+  else delete existing.model;
+  if (patch.thinking) existing.thinking = patch.thinking;
+  else delete existing.thinking;
+  if (Object.keys(existing).length) agents[agentId] = existing;
+  else delete agents[agentId];
+  raw.agents = agents;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`);
+  fs.writeFileSync(tmp, `${JSON.stringify(raw, null, 2)}\n`);
   fs.renameSync(tmp, file);
   return readConfig(file);
 }

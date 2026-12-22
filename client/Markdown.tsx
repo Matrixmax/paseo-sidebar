@@ -2,20 +2,14 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { openExternalUrl } from "@getpaseo/plugin/client";
 import { copyText, ScrollView } from "@getpaseo/plugin/client/react-native";
 import { Fragment, memo, useMemo, useState } from "react";
-import { Platform, Pressable, Text, type TextStyle, View } from "react-native";
+import { Pressable, Text, type TextStyle, View } from "react-native";
 import { type Align, type Block, type InlineSpan, parseMarkdown, plainText } from "../shared/markdown";
+import { lineFor, rel, type Typography, useTypography } from "./typography";
 
-const MONO = Platform.select({
-  ios: "Menlo",
-  android: "monospace",
-  default: "ui-monospace, SFMono-Regular, Menlo, monospace",
-});
+/** Heading size offsets from the body size, h1..h6. */
+const HEADING_DELTA = [0, 4, 2.5, 1.5, 0.5, 0, 0];
 
-const FONT = 13;
-const LINE = 19;
-const HEADING_SIZE = [0, 17, 15.5, 14.5, 13.5, 13, 13];
-
-function Inline({ spans, theme, base }: { spans: readonly InlineSpan[]; theme: PluginTheme; base?: TextStyle }) {
+function Inline({ spans, theme, t, base }: { spans: readonly InlineSpan[]; theme: PluginTheme; t: Typography; base?: TextStyle }) {
   const c = theme.colors;
   return (
     <>
@@ -25,8 +19,8 @@ function Inline({ spans, theme, base }: { spans: readonly InlineSpan[]; theme: P
         if (span.italic) style.fontStyle = "italic";
         if (span.strike) style.textDecorationLine = "line-through";
         if (span.code) {
-          style.fontFamily = MONO;
-          style.fontSize = (base?.fontSize ?? FONT) - 1;
+          style.fontFamily = t.mono;
+          style.fontSize = t.code;
           style.backgroundColor = c.surface2;
         }
         if (span.href) {
@@ -49,13 +43,13 @@ function Inline({ spans, theme, base }: { spans: readonly InlineSpan[]; theme: P
   );
 }
 
-function CodeBlock({ text, lang, theme }: { text: string; lang: string; theme: PluginTheme }) {
+function CodeBlock({ text, lang, theme, t }: { text: string; lang: string; theme: PluginTheme; t: Typography }) {
   const c = theme.colors;
   const [copied, setCopied] = useState(false);
   return (
     <View style={{ borderRadius: 6, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1 }}>
       <View style={{ flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 8, paddingTop: 4 }}>
-        <Text style={{ color: c.foregroundMuted, fontSize: 10 }}>{lang}</Text>
+        <Text style={{ color: c.foregroundMuted, fontSize: rel(t.ui, -4) }}>{lang}</Text>
         <Pressable
           accessibilityRole="button"
           onPress={() =>
@@ -68,11 +62,11 @@ function CodeBlock({ text, lang, theme }: { text: string; lang: string; theme: P
             )
           }
         >
-          <Text style={{ color: c.foregroundMuted, fontSize: 10 }}>{copied ? "Copied" : "Copy"}</Text>
+          <Text style={{ color: c.foregroundMuted, fontSize: rel(t.ui, -4) }}>{copied ? "Copied" : "Copy"}</Text>
         </Pressable>
       </View>
       <ScrollView horizontal contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 8, paddingTop: 2 }}>
-        <Text selectable style={{ color: c.foreground, fontFamily: MONO, fontSize: 12, lineHeight: 17 }}>
+        <Text selectable style={{ color: c.foreground, fontFamily: t.mono, fontSize: t.code, lineHeight: lineFor(t.code, 1.4) }}>
           {text}
         </Text>
       </ScrollView>
@@ -80,10 +74,10 @@ function CodeBlock({ text, lang, theme }: { text: string; lang: string; theme: P
   );
 }
 
-/** Rough display width of a string in 12px text: CJK is about twice as wide as Latin. */
-function textWidth(text: string): number {
+/** Rough display width of a string at `size` px: CJK is about twice as wide as Latin. */
+function textWidth(text: string, size: number): number {
   let width = 0;
-  for (const ch of text) width += /[\u1100-\uffff]/.test(ch) ? 12.5 : 7;
+  for (const ch of text) width += /[\u1100-\uffff]/.test(ch) ? size * 1.04 : size * 0.58;
   return width;
 }
 
@@ -93,18 +87,24 @@ const MAX_COL = 300;
 function Table({
   block,
   theme,
+  t,
 }: {
   block: Extract<Block, { type: "table" }>;
   theme: PluginTheme;
+  t: Typography;
 }) {
   const c = theme.colors;
+  const size = rel(t.content, -2);
   const widths = useMemo(
     () =>
       block.header.map((head, col) => {
-        const longest = Math.max(textWidth(plainText(head)), ...block.rows.map((row) => textWidth(plainText(row[col] ?? []))));
-        return Math.round(Math.min(MAX_COL, Math.max(MIN_COL, longest + 18)));
+        const longest = Math.max(
+          textWidth(plainText(head), size),
+          ...block.rows.map((row) => textWidth(plainText(row[col] ?? []), size)),
+        );
+        return Math.round(Math.min(MAX_COL * (size / 12), Math.max(MIN_COL, longest + 18)));
       }),
-    [block],
+    [block, size],
   );
   const cell = (spans: InlineSpan[], col: number, header: boolean, last: boolean) => {
     const align: Align = block.align[col] ?? null;
@@ -123,13 +123,13 @@ function Table({
           selectable
           style={{
             color: c.foreground,
-            fontSize: 12,
-            lineHeight: 17,
+            fontSize: size,
+            lineHeight: lineFor(size, 1.4),
             fontWeight: header ? "700" : "400",
             textAlign: align ?? "left",
           }}
         >
-          <Inline spans={spans} theme={theme} base={{ fontSize: 12 }} />
+          <Inline spans={spans} theme={theme} t={t} base={{ fontSize: size }} />
         </Text>
       </View>
     );
@@ -158,9 +158,9 @@ function Table({
   );
 }
 
-function Blocks({ blocks, theme }: { blocks: readonly Block[]; theme: PluginTheme }) {
+function Blocks({ blocks, theme, t }: { blocks: readonly Block[]; theme: PluginTheme; t: Typography }) {
   const c = theme.colors;
-  const text: TextStyle = { color: c.foreground, fontSize: FONT, lineHeight: LINE };
+  const text: TextStyle = { color: c.foreground, fontSize: t.content, lineHeight: lineFor(t.content) };
   return (
     <>
       {blocks.map((block, i) => {
@@ -170,25 +170,30 @@ function Blocks({ blocks, theme }: { blocks: readonly Block[]; theme: PluginThem
               <Text
                 key={i}
                 selectable
-                style={{ ...text, fontSize: HEADING_SIZE[block.level], lineHeight: HEADING_SIZE[block.level] + 6, fontWeight: "700" }}
+                style={{
+                  ...text,
+                  fontSize: t.content + HEADING_DELTA[block.level],
+                  lineHeight: lineFor(t.content + HEADING_DELTA[block.level]),
+                  fontWeight: "700",
+                }}
               >
-                <Inline spans={block.inlines} theme={theme} />
+                <Inline spans={block.inlines} theme={theme} t={t} />
               </Text>
             );
           case "paragraph":
             return (
               <Text key={i} selectable style={text}>
-                <Inline spans={block.inlines} theme={theme} />
+                <Inline spans={block.inlines} theme={theme} t={t} />
               </Text>
             );
           case "code":
-            return <CodeBlock key={i} text={block.text} lang={block.lang} theme={theme} />;
+            return <CodeBlock key={i} text={block.text} lang={block.lang} theme={theme} t={t} />;
           case "hr":
             return <View key={i} style={{ height: 1, backgroundColor: c.border, marginVertical: 2 }} />;
           case "quote":
             return (
               <View key={i} style={{ borderLeftWidth: 3, borderLeftColor: c.border, paddingLeft: 10, gap: 6, opacity: 0.85 }}>
-                <Blocks blocks={block.blocks} theme={theme} />
+                <Blocks blocks={block.blocks} theme={theme} t={t} />
               </View>
             );
           case "list":
@@ -198,14 +203,14 @@ function Blocks({ blocks, theme }: { blocks: readonly Block[]; theme: PluginThem
                   <View key={j} style={{ flexDirection: "row", paddingLeft: item.depth * 14 }}>
                     <Text style={{ ...text, width: item.ordered ? 22 : 14, color: c.foregroundMuted }}>{item.marker}</Text>
                     <Text selectable style={{ ...text, flex: 1 }}>
-                      <Inline spans={item.inlines} theme={theme} />
+                      <Inline spans={item.inlines} theme={theme} t={t} />
                     </Text>
                   </View>
                 ))}
               </View>
             );
           case "table":
-            return <Table key={i} block={block} theme={theme} />;
+            return <Table key={i} block={block} theme={theme} t={t} />;
           default:
             return <Fragment key={i} />;
         }
@@ -217,10 +222,11 @@ function Blocks({ blocks, theme }: { blocks: readonly Block[]; theme: PluginThem
 /** Renders a (possibly still streaming) Markdown answer. */
 export const Markdown = memo(function Markdown({ source, theme, cursor }: { source: string; theme: PluginTheme; cursor?: boolean }) {
   const blocks = useMemo(() => parseMarkdown(source), [source]);
+  const t = useTypography();
   return (
     <View style={{ gap: 8 }}>
-      <Blocks blocks={blocks} theme={theme} />
-      {cursor ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: FONT }}>▍</Text> : null}
+      <Blocks blocks={blocks} theme={theme} t={t} />
+      {cursor ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: t.content }}>▍</Text> : null}
     </View>
   );
 });

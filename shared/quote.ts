@@ -1,4 +1,4 @@
-export interface BtwQuote {
+export interface SidechatQuote {
   id: string;
   text: string;
 }
@@ -13,7 +13,7 @@ export function capQuote(text: string): string {
 }
 
 /** The question actually sent: the quoted selections first (as Markdown quotes), then the user's text. */
-export function composeQuestion(quotes: readonly BtwQuote[], draft: string): string {
+export function composeQuestion(quotes: readonly SidechatQuote[], draft: string): string {
   const text = draft.trim();
   if (!quotes.length) return text;
   const blocks = quotes.map((q) =>

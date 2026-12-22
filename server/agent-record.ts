@@ -8,6 +8,7 @@ export interface AgentRecord {
   id: string;
   provider: string;
   cwd: string;
+  workspaceId: string | null;
   /** Provider session id (Claude session id, omp session id). */
   sessionId: string | null;
   /** Provider-native handle: omp's session file path; Claude repeats the session id. */
@@ -52,6 +53,7 @@ export function readAgentRecord(agentId: string, home = PASEO_HOME): AgentRecord
       id: agentId,
       provider: str(record.provider) ?? "unknown",
       cwd: str(record.cwd) ?? os.homedir(),
+      workspaceId: str(record.workspaceId) ?? str(metadata?.workspaceId),
       sessionId: str(persistence?.sessionId) ?? str(runtime?.sessionId),
       nativeHandle: str(persistence?.nativeHandle),
       model: str(runtime?.model) ?? str(config?.model) ?? str(metadata?.model),

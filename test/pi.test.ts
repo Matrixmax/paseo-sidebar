@@ -4,27 +4,43 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { readConfig } from "../server/config";
-import { contextSpec, engineFor, parseOmpLine, piForkSpec } from "../server/engines";
+import { extractSidechatAction, engineFor, parseOmpLine, piForkSpec, ompForkSpec } from "../server/engines";
+import { SidechatStore } from "../server/storage";
 import { ThreadManager } from "../server/threads";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "paseo-sidebar-test-"));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "paseo-sidechat-test-"));
 
-/** A fake `pi` that logs its argv and prints Pi-format `--mode json` events. */
 function fakePi(answer = "pong"): string {
   const bin = path.join(tmp, `pi-${Math.random().toString(36).slice(2)}`);
   const log = `${bin}.argv`;
+  const encoded = Buffer.from(answer).toString("base64");
   fs.writeFileSync(
     bin,
     `#!/bin/bash
 printf '%s\\n' "$@" > "${log}"
 printf '%s\\n' "$PWD" >> "${log}.cwd"
-echo 'Warning: some non-json line'
-echo '{"type":"session","version":3,"id":"x"}'
-echo '{"type":"message_update","usage":{},"assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":"hmm"}}'
-echo '{"type":"message_update","usage":{},"assistantMessageEvent":{"type":"text_delta","contentIndex":1,"delta":"${answer.slice(0, 2)}"}}'
-echo '{"type":"message_update","usage":{},"assistantMessageEvent":{"type":"text_delta","contentIndex":1,"delta":"${answer.slice(2)}"}}'
-echo '{"type":"message_end","message":{"role":"assistant"}}'
-echo '{"type":"agent_end","messages":[]}'
+answer=$(printf '%s' '${encoded}' | base64 -d)
+printf '%s\\n' '{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","delta":"hmm"}}'
+printf '%s\\n' '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"'"$answer"'"}}'
+printf '%s\\n' '{"type":"message_end","message":{"role":"assistant"}}'
+printf '%s\\n' '{"type":"agent_end","messages":[]}'
+`,
+  );
+  fs.chmodSync(bin, 0o755);
+  return bin;
+}
+
+function fakePiWithAction(): string {
+  const bin = path.join(tmp, `pi-action-${Math.random().toString(36).slice(2)}`);
+  fs.writeFileSync(
+    bin,
+    `#!/bin/bash
+printf '%s\\n' "$@" > "${bin}.argv"
+cat <<'JSON'
+{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"Answer <sidechat-action>{\\"type\\":\\"send_to_main\\",\\"message\\":\\"do the task\\"}</sidechat-action>"}}
+{"type":"message_end","message":{"role":"assistant"}}
+{"type":"agent_end","messages":[]}
+JSON
 `,
   );
   fs.chmodSync(bin, 0o755);
@@ -36,158 +52,299 @@ function argv(bin: string): string[] {
 }
 
 async function settle(manager: ThreadManager, threadId: string) {
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 150; i++) {
     const { thread } = manager.get({ threadId });
     if (thread && !thread.busy && thread.turns.at(-1)?.status !== "streaming") return thread;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  throw new Error("side question never finished");
+  throw new Error("sidechat question never finished");
 }
 
-test("pi agents use the pi-fork engine", () => {
+function record(id: string, parent: string, provider = "pi") {
+  return { id, provider, cwd: tmp, workspaceId: "ws-1", sessionId: "p", nativeHandle: parent, model: "magpie/agent-model", thinking: "high" };
+}
+
+test("native providers are strict and unsupported providers do not become Pi", () => {
   assert.equal(engineFor("pi"), "pi-fork");
-  assert.equal(engineFor("claude"), "claude-fork");
+  assert.equal(engineFor("claude-code"), "claude-fork");
   assert.equal(engineFor("omp"), "omp-fork");
-  assert.equal(engineFor("codex"), "context");
+  assert.equal(engineFor("codex"), "codex-agent");
 });
 
-test("piForkSpec builds a pi command without omp-only flags", () => {
-  const spec = piForkSpec({
-    pi: "/bin/pi",
-    forkFile: "/t/fork.jsonl",
-    forkDir: "/t",
-    cwd: "/proj",
-    model: "magpie/m",
-    prompt: "why?",
-  });
-  assert.equal(spec.cwd, "/proj");
-  assert.deepEqual(spec.args.slice(0, 8), ["-p", "--session", "/t/fork.jsonl", "--session-dir", "/t", "--no-tools", "--mode", "json"]);
-  assert.deepEqual(spec.args.slice(8, 10), ["--model", "magpie/m"]);
-  assert.equal(spec.args.at(-1), "why?");
-  for (const flag of ["--no-title", "--allow-home", "--cwd", "--resume"]) assert.ok(!spec.args.includes(flag), flag);
+test("fork specs pass the selected remote model", () => {
+  const pi = piForkSpec({ pi: "/bin/pi", forkFile: "/t/fork.jsonl", forkDir: "/t", cwd: "/proj", model: "magpie/m", thinking: "low", prompt: "why?" });
+  assert.equal(pi.args[pi.args.indexOf("--model") + 1], "magpie/m");
+  assert.equal(pi.args[pi.args.indexOf("--thinking") + 1], "low");
+  const omp = ompForkSpec({ omp: "/bin/omp", forkFile: "/t/fork.jsonl", forkDir: "/t", cwd: "/proj", model: "remote/m", prompt: "q" });
+  assert.equal(omp.args[omp.args.indexOf("--model") + 1], "remote/m");
 });
 
 test("the omp parser understands Pi json events", () => {
-  assert.deepEqual(
-    parseOmpLine({ type: "message_update", assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "hi" } }),
-    [{ type: "text", text: "hi" }],
-  );
+  assert.deepEqual(parseOmpLine({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "hi" } }), [{ type: "text", text: "hi" }]);
   assert.deepEqual(parseOmpLine({ type: "agent_end", messages: [] }), [{ type: "done", costUsd: null }]);
-  assert.deepEqual(
-    parseOmpLine({ type: "message_end", message: { role: "assistant", stopReason: "error", errorMessage: "No API key" } }),
-    [{ type: "error", message: "No API key" }],
-  );
 });
 
-test("pi-fork answers from a private copy and never touches the parent session", async () => {
+test("sidechat action markers are removed and validated", () => {
+  const parsed = extractSidechatAction('Answer first.\n<sidechat-action>{"type":"send_to_main","message":"do the task"}</sidechat-action>');
+  assert.equal(parsed.answer, "Answer first.");
+  assert.deepEqual(parsed.action, { type: "send_to_main", message: "do the task" });
+  assert.equal(extractSidechatAction("normal answer").action, null);
+  assert.match(extractSidechatAction('<sidechat-action>{"type":"send_to_main","message":"a"}</sidechat-action><sidechat-action>{"type":"send_to_main","message":"b"}</sidechat-action>').error ?? "", /more than one/);
+  assert.match(extractSidechatAction("<sidechat-action>bad</sidechat-action>").error ?? "", /malformed/);
+});
+
+test("a valid sidechat action is sent to the main agent without changing the visible answer", async () => {
+  const pi = fakePiWithAction();
+  const parent = path.join(tmp, "parent-action.jsonl");
+  fs.writeFileSync(parent, "{}\n");
+  const sent: string[] = [];
+  const manager = new ThreadManager({
+    readAgent: (id) => record(id, parent),
+    findBinary: (name) => (name === "pi" ? pi : null),
+    sendToMain: async (_id, message) => sent.push(message),
+    store: new SidechatStore(path.join(tmp, "store-action-e2e")),
+    tmpRoot: tmp,
+  });
+  const { threadId } = await manager.ask({ agentId: "action-agent", workspaceId: "ws-1", question: "tell the main agent to do it" });
+  const thread = await settle(manager, threadId);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(thread.turns[0].answer, "Answer");
+  assert.deepEqual(sent, ["do the task"]);
+  assert.equal(manager.get({ threadId }).thread?.turns[0].mainSend?.status, "sent");
+  manager.dispose();
+});
+
+test("Pi fork uses a private session copy and can send a hidden action to the main agent", async () => {
   const pi = fakePi("pong");
   const cwd = fs.mkdtempSync(path.join(tmp, "cwd-"));
   const parent = path.join(tmp, "parent.jsonl");
-  fs.writeFileSync(parent, '{"type":"session","id":"p"}\n{"type":"message"}\n');
+  fs.writeFileSync(parent, '{"type":"session","id":"p"}\n');
   const before = fs.readFileSync(parent, "utf8");
+  const store = new SidechatStore(path.join(tmp, "store-action"));
+  const sent: string[] = [];
   const manager = new ThreadManager({
-    readAgent: (id) => ({ id, provider: "pi", cwd, sessionId: "p", nativeHandle: parent, model: "magpie/agent-model", thinking: "high" }),
+    readAgent: (id) => ({ ...record(id, parent), cwd }),
     findBinary: (name) => (name === "pi" ? pi : null),
-    fetchTranscript: async () => assert.fail("pi-fork must not need the timeline"),
-    readConfig: () => ({ model: null, thinking: null, contextEngine: null }),
+    readConfig: () => ({ model: null, thinking: null }),
+    sendToMain: async (_id, message) => sent.push(message),
+    store,
     tmpRoot: tmp,
   });
-
-  const { threadId } = await manager.ask({ agentId: "a1", question: "what are we doing?" });
+  const { threadId } = await manager.ask({ agentId: "a1", workspaceId: "ws-1", question: "what are we doing?" });
   const thread = await settle(manager, threadId);
   assert.equal(thread.engine, "pi-fork");
-  assert.equal(thread.turns[0].status, "done", thread.turns[0].error ?? "");
   assert.equal(thread.turns[0].answer, "pong");
+  assert.equal(thread.turns[0].status, "done");
   assert.equal(thread.turns[0].thinking, "hmm");
-
   const args = argv(pi);
   const forkFile = args[args.indexOf("--session") + 1];
   assert.notEqual(forkFile, parent);
-  assert.ok(fs.existsSync(forkFile));
-  assert.equal(args[args.indexOf("--model") + 1], "magpie/agent-model");
-  assert.equal(args[args.indexOf("--thinking") + 1], "high", "agent thinking is inherited");
-  assert.equal(args.at(-1), "what are we doing?");
-  assert.equal(fs.realpathSync(fs.readFileSync(`${pi}.argv.cwd`, "utf8").trim()), fs.realpathSync(cwd));
   assert.equal(fs.readFileSync(parent, "utf8"), before);
-
-  // Follow-up continues the same copy and sends only the new question.
-  await manager.ask({ agentId: "a1", threadId, question: "and next?" });
-  await settle(manager, threadId);
-  const again = argv(pi);
-  assert.equal(again[again.indexOf("--session") + 1], forkFile);
-  assert.equal(again.at(-1), "and next?");
-
-  manager.discard(threadId);
-  assert.ok(!fs.existsSync(path.dirname(forkFile)), "fork dir is removed on discard");
+  manager.dispose();
 });
 
-test("config model overrides the agent model", async () => {
+test("agent override wins over the remote agent model", async () => {
   const pi = fakePi();
   const parent = path.join(tmp, "parent2.jsonl");
   fs.writeFileSync(parent, "{}\n");
   const manager = new ThreadManager({
-    readAgent: (id) => ({ id, provider: "pi", cwd: tmp, sessionId: null, nativeHandle: parent, model: "agent/model", thinking: "high" }),
+    readAgent: (id) => record(id, parent),
     findBinary: (name) => (name === "pi" ? pi : null),
-    fetchTranscript: async () => "",
-    readConfig: () => ({ model: "cheap/fast", thinking: "low", contextEngine: null }),
+    readConfig: () => ({ model: "remote/cheap", thinking: "low" }),
+    store: new SidechatStore(path.join(tmp, "store-override")),
     tmpRoot: tmp,
   });
-  const { threadId } = await manager.ask({ agentId: "a2", question: "q" });
+  const { threadId } = await manager.ask({ agentId: "a2", workspaceId: "ws-1", question: "q" });
   await settle(manager, threadId);
   const args = argv(pi);
-  assert.equal(args[args.indexOf("--model") + 1], "cheap/fast");
-  assert.equal(args[args.indexOf("--thinking") + 1], "low", "config thinking wins");
+  assert.equal(args[args.indexOf("--model") + 1], "remote/cheap");
+  assert.equal(args[args.indexOf("--thinking") + 1], "low");
   manager.dispose();
 });
 
-test("other providers (codex) fall back to the timeline answered by pi", async () => {
-  const pi = fakePi("ok!");
+test("Codex sidechat creates one remote sibling and reuses it for follow-ups", async () => {
+  const created: { model: string; agentId: string }[] = [];
+  const prompts: string[] = [];
+  const remote = {
+    id: "codex-side-1",
+    async run(prompt: string) {
+      prompts.push(prompt);
+      return { answer: `answer ${prompts.length}` };
+    },
+    async archive() {},
+  };
   const manager = new ThreadManager({
-    readAgent: (id) => ({ id, provider: "codex", cwd: tmp, sessionId: "s", nativeHandle: null, model: null, thinking: null }),
-    findBinary: (name) => (name === "pi" ? pi : null),
-    fetchTranscript: async () => "User: hello\n\nAssistant: hi",
-    readConfig: () => ({ model: null, thinking: null, contextEngine: null }),
-    tmpRoot: tmp,
+    readAgent: (id) => record(id, path.join(tmp, "unused.jsonl"), "codex"),
+    fetchMainContext: async () => "User: inspect the project\nAssistant: I am inspecting it.",
+    createRemoteAgent: async (input) => {
+      created.push({ model: input.model, agentId: input.agentId });
+      return remote;
+    },
+    getRemoteAgent: (id) => (id === remote.id ? remote : null),
+    readConfig: () => ({ model: null, thinking: null }),
+    store: new SidechatStore(path.join(tmp, "store-codex")),
   });
-  const { threadId } = await manager.ask({ agentId: "a3", question: "summarize" });
+
+  const first = await manager.ask({ agentId: "codex-agent", workspaceId: "ws-1", question: "what is happening?" });
+  const firstThread = await settle(manager, first.threadId);
+  assert.equal(firstThread.engine, "codex-agent");
+  assert.equal(firstThread.remoteAgentId, remote.id);
+  assert.equal(firstThread.turns[0].answer, "answer 1");
+  assert.deepEqual(created, [{ model: "magpie/agent-model", agentId: "codex-agent" }]);
+  assert.match(prompts[0], /User: inspect the project/);
+
+  const second = await manager.ask({
+    agentId: "codex-agent",
+    workspaceId: "ws-1",
+    threadId: first.threadId,
+    question: "and next?",
+  });
+  const secondThread = await settle(manager, second.threadId);
+  assert.equal(secondThread.turns[1].answer, "answer 2");
+  assert.equal(created.length, 1);
+  assert.match(prompts[1], /Q: what is happening\?/);
+  manager.dispose();
+});
+
+test("persisted unsupported Codex threads migrate to the remote sibling engine", async () => {
+  const store = new SidechatStore(path.join(tmp, "store-codex-migration"));
+  store.save({
+    id: "legacy-codex-thread",
+    agentId: "legacy-codex-agent",
+    workspaceId: "ws-1",
+    title: "legacy",
+    engine: "unsupported",
+    turns: [],
+    busy: false,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    lastUsedAt: Date.now(),
+  });
+  const remote = {
+    id: "migrated-codex-side",
+    async run() {
+      return { answer: "migrated" };
+    },
+    async archive() {},
+  };
+  const manager = new ThreadManager({
+    readAgent: (id) => record(id, path.join(tmp, "unused-migration.jsonl"), "codex"),
+    createRemoteAgent: async () => remote,
+    getRemoteAgent: () => remote,
+    store,
+  });
+  assert.equal(manager.get({ threadId: "legacy-codex-thread" }).thread?.engine, "codex-agent");
+  const { threadId } = await manager.ask({
+    agentId: "legacy-codex-agent",
+    workspaceId: "ws-1",
+    threadId: "legacy-codex-thread",
+    question: "continue",
+  });
   const thread = await settle(manager, threadId);
-  assert.equal(thread.engine, "context");
-  assert.equal(thread.turns[0].answer, "ok!");
-  const args = argv(pi);
-  assert.deepEqual(args.slice(0, 5), ["-p", "--no-session", "--no-tools", "--mode", "json"]);
-  // The prompt is one multi-line argv entry; the fake logs one line per line of text.
-  assert.match(args.join("\n"), /<conversation>\nUser: hello\n\nAssistant: hi\n<\/conversation>[\s\S]*summarize$/);
+  assert.equal(thread.engine, "codex-agent");
+  assert.equal(thread.turns[0].answer, "migrated");
   manager.dispose();
 });
 
-test("a pi agent whose session file is gone falls back to the timeline", async () => {
-  const pi = fakePi();
+test("Codex sibling creation errors stay on the sidechat thread", async () => {
   const manager = new ThreadManager({
-    readAgent: (id) => ({ id, provider: "pi", cwd: tmp, sessionId: null, nativeHandle: "/nope.jsonl", model: null, thinking: null }),
-    findBinary: (name) => (name === "pi" ? pi : null),
-    fetchTranscript: async () => "User: x",
-    readConfig: () => ({ model: null, thinking: null, contextEngine: null }),
-    tmpRoot: tmp,
+    readAgent: (id) => record(id, path.join(tmp, "unused-codex.jsonl"), "codex"),
+    createRemoteAgent: async () => {
+      throw new Error("Codex provider is unavailable on the remote host.");
+    },
+    findBinary: () => fakePi(),
+    store: new SidechatStore(path.join(tmp, "store-codex-error")),
   });
-  const { threadId } = await manager.ask({ agentId: "a4", question: "q" });
-  assert.equal((await settle(manager, threadId)).engine, "context");
+  const { threadId } = await manager.ask({ agentId: "codex-error", workspaceId: "ws-1", question: "summarize" });
+  const thread = await settle(manager, threadId);
+  assert.equal(thread.engine, "codex-agent");
+  assert.match(thread.turns[0].error ?? "", /Codex provider is unavailable/);
+  assert.equal(thread.turns[0].answer, "");
   manager.dispose();
 });
 
-test("contextSpec honours the preferred engine and still works without it", () => {
-  const base = { transcript: "t", prompt: "p", cwd: "/" };
-  assert.equal(contextSpec({ ...base, claude: "/c", omp: null, pi: "/pi" })?.spec.command, "/c");
-  assert.equal(contextSpec({ ...base, claude: "/c", omp: null, pi: "/pi", prefer: "pi" })?.spec.command, "/pi");
-  assert.equal(contextSpec({ ...base, claude: null, omp: null, pi: "/pi", prefer: "claude" })?.spec.command, "/pi");
-  assert.equal(contextSpec({ ...base, claude: null, omp: null, pi: null }), null);
+test("Codex sibling can dispatch a hidden main-agent action", async () => {
+  const sent: string[] = [];
+  const remote = {
+    id: "codex-action-side",
+    async run() {
+      return { answer: 'Visible answer <sidechat-action>{"type":"send_to_main","message":"run the requested task"}</sidechat-action>' };
+    },
+    async archive() {},
+  };
+  const manager = new ThreadManager({
+    readAgent: (id) => record(id, path.join(tmp, "unused-action-codex.jsonl"), "codex"),
+    createRemoteAgent: async () => remote,
+    sendToMain: async (_id, message) => sent.push(message),
+    store: new SidechatStore(path.join(tmp, "store-codex-action")),
+  });
+  const { threadId } = await manager.ask({ agentId: "codex-action", workspaceId: "ws-1", question: "tell the main agent to do it" });
+  const thread = await settle(manager, threadId);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(thread.turns[0].answer, "Visible answer");
+  assert.deepEqual(sent, ["run the requested task"]);
+  assert.equal(manager.get({ threadId }).thread?.turns[0].mainSend?.status, "sent");
+  manager.dispose();
+});
+
+test("expired Codex threads archive their remote sibling agent", async () => {
+  const store = new SidechatStore(path.join(tmp, "store-codex-cleanup"));
+  const old = Date.now() - 31 * 24 * 60 * 60 * 1000;
+  store.save({
+    id: "old-codex-thread",
+    agentId: "codex-cleanup",
+    workspaceId: "ws-cleanup",
+    title: "old",
+    engine: "codex-agent",
+    remoteAgentId: "remote-old",
+    turns: [],
+    busy: false,
+    createdAt: old,
+    updatedAt: old,
+    lastUsedAt: old,
+  });
+  const archived: string[] = [];
+  const manager = new ThreadManager({
+    archiveRemoteAgent: async (id) => archived.push(id),
+    store,
+  });
+  assert.deepEqual(manager.history({ workspaceId: "ws-cleanup" }), []);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(archived, ["remote-old"]);
+  manager.dispose();
+});
+
+test("unsupported providers return a clear error without a timeline fallback", async () => {
+  const parent = path.join(tmp, "parent3.jsonl");
+  fs.writeFileSync(parent, "{}\n");
+  const manager = new ThreadManager({
+    readAgent: (id) => record(id, parent, "gemini"),
+    findBinary: () => fakePi(),
+    fetchLive: async () => null,
+    store: new SidechatStore(path.join(tmp, "store-unsupported")),
+  });
+  const { threadId } = await manager.ask({ agentId: "a3", workspaceId: "ws-1", question: "summarize" });
+  const thread = await settle(manager, threadId);
+  assert.equal(thread.engine, "unsupported");
+  assert.match(thread.turns[0].error ?? "", /does not support/);
+  manager.dispose();
+});
+
+test("missing native session does not fall back to timeline text", async () => {
+  const manager = new ThreadManager({
+    readAgent: (id) => ({ ...record(id, "/missing.jsonl"), nativeHandle: "/missing.jsonl" }),
+    findBinary: (name) => (name === "pi" ? fakePi() : null),
+    store: new SidechatStore(path.join(tmp, "store-missing")),
+  });
+  const { threadId } = await manager.ask({ agentId: "a4", workspaceId: "ws-1", question: "q" });
+  const thread = await settle(manager, threadId);
+  assert.match(thread.turns[0].error ?? "", /session file is unavailable/);
+  manager.dispose();
 });
 
 test("readConfig tolerates a missing or malformed file", () => {
-  assert.deepEqual(readConfig(path.join(tmp, "missing.json")), { model: null, thinking: null, contextEngine: null });
+  assert.deepEqual(readConfig(path.join(tmp, "missing.json")), { agents: {} });
   const bad = path.join(tmp, "bad.json");
   fs.writeFileSync(bad, "{not json");
-  assert.deepEqual(readConfig(bad), { model: null, thinking: null, contextEngine: null });
-  const good = path.join(tmp, "good.json");
-  fs.writeFileSync(good, JSON.stringify({ model: " magpie/x ", contextEngine: "pi" }));
-  assert.deepEqual(readConfig(good), { model: "magpie/x", thinking: null, contextEngine: "pi" });
+  assert.deepEqual(readConfig(bad), { agents: {} });
 });

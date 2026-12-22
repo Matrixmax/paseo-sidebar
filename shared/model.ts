@@ -1,5 +1,19 @@
 import { z } from "zod";
 
+export const sidechatActionSchema = z.object({
+  type: z.literal("send_to_main"),
+  message: z.string().min(1),
+});
+export type SidechatAction = z.infer<typeof sidechatActionSchema>;
+
+export const mainSendSchema = z.object({
+  status: z.enum(["sending", "sent", "error"]),
+  message: z.string(),
+  error: z.string().nullable(),
+  sentAt: z.number().nullable(),
+});
+export type MainSend = z.infer<typeof mainSendSchema>;
+
 export const turnSchema = z.object({
   id: z.string(),
   question: z.string(),
@@ -10,20 +24,13 @@ export const turnSchema = z.object({
   startedAt: z.number(),
   endedAt: z.number().nullable(),
   costUsd: z.number().nullable(),
+  mainSend: mainSendSchema.nullable(),
 });
-export type BtwTurn = z.infer<typeof turnSchema>;
+export type SidechatTurn = z.infer<typeof turnSchema>;
 
-/**
- * How the side question sees the conversation:
- * - claude-fork: `claude --resume <session> --fork-session --no-session-persistence`
- * - omp-fork: the omp session file copied to a temp dir and resumed there
- * - pi-fork: the Pi session file copied to a temp dir and continued with `pi --session <copy>`
- * - context: the Paseo timeline passed as text (any other provider)
- */
-export const engineSchema = z.enum(["claude-fork", "omp-fork", "pi-fork", "context"]);
-export type BtwEngine = z.infer<typeof engineSchema>;
+export const engineSchema = z.enum(["claude-fork", "omp-fork", "pi-fork", "codex-agent", "unsupported"]);
+export type SidechatEngine = z.infer<typeof engineSchema>;
 
-/** Pi's `--thinking` levels. */
 export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export const thinkingSchema = z.enum(THINKING_LEVELS);
 export type ThinkingLevel = z.infer<typeof thinkingSchema>;
@@ -31,38 +38,40 @@ export type ThinkingLevel = z.infer<typeof thinkingSchema>;
 export const thinkingOptionSchema = z.object({ id: z.string(), label: z.string() });
 export type ThinkingOption = z.infer<typeof thinkingOptionSchema>;
 
-export const piModelSchema = z.object({
-  /** "provider/id", as accepted by `pi --model`. */
+export const sidechatModelSchema = z.object({
   id: z.string(),
-  /** Display name, e.g. "Claude Opus 5.5 Fast · Cursor" (from Paseo's catalog when available). */
   label: z.string(),
-  /** Thinking levels this model accepts; empty = no thinking control. */
   thinkingOptions: z.array(thinkingOptionSchema),
   defaultThinking: z.string().nullable(),
 });
-export type PiModel = z.infer<typeof piModelSchema>;
+export type SidechatModel = z.infer<typeof sidechatModelSchema>;
 
 export const optionsSchema = z.object({
-  models: z.array(piModelSchema),
-  /** Why the model list is empty, if it is. */
+  provider: z.string().nullable(),
+  models: z.array(sidechatModelSchema),
   modelsError: z.string().nullable(),
-  /** Where the list came from: Paseo's provider catalog, or `pi --list-models`. */
-  modelsSource: z.enum(["paseo", "pi"]).nullable(),
-  /** Saved override; null = same as the agent. */
+  modelsSource: z.literal("remote").nullable(),
   model: z.string().nullable(),
   thinking: thinkingSchema.nullable(),
-  /** What "same as the agent" resolves to for this agent. */
   agentModel: z.string().nullable(),
   agentThinking: z.string().nullable(),
 });
-export type BtwOptions = z.infer<typeof optionsSchema>;
+export type SidechatOptions = z.infer<typeof optionsSchema>;
 
 export const threadSchema = z.object({
   id: z.string(),
   agentId: z.string(),
+  workspaceId: z.string(),
+  title: z.string(),
   engine: engineSchema,
+  remoteAgentId: z.string().optional(),
   turns: z.array(turnSchema),
   busy: z.boolean(),
   createdAt: z.number(),
+  updatedAt: z.number(),
+  lastUsedAt: z.number(),
 });
-export type BtwThread = z.infer<typeof threadSchema>;
+export type SidechatThread = z.infer<typeof threadSchema>;
+
+export const historySummarySchema = threadSchema.omit({ turns: true, busy: true });
+export type SidechatHistorySummary = z.infer<typeof historySummarySchema>;
