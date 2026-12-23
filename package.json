@@ -51,7 +51,7 @@
   "private": true,
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Matrixmax/paseo-sidechat.git"
+    "url": "git+https://github.com/Matrixmax/paseo-sidebar.git"
   },
-  "homepage": "https://github.com/Matrixmax/paseo-sidechat"
+  "homepage": "https://github.com/Matrixmax/paseo-sidebar"
 }

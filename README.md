@@ -38,7 +38,7 @@ Model and thinking overrides are stored by agent ID. Old configuration and RPC n
 
 ```bash
 paseo daemon config set pluginsEnabled true
-paseo plugin install git:Matrixmax/paseo-sidechat
+paseo plugin install git:Matrixmax/paseo-sidebar
 paseo plugin reload paseo-sidechat
 
 npm install
